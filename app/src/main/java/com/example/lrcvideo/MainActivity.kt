@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
         val ph = ProgressHolder()
         ui.post(object : Runnable { override fun run() {
             if (tr.getProgress(ph) != Transformer.PROGRESS_STATE_NOT_STARTED) status.text = "Рендер: ${ph.progress}%"
-            if (!go.isEnabled) return
+            if (go.isEnabled) return
             ui.postDelayed(this, 500)
         } })
     }

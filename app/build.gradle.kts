@@ -7,6 +7,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    implementation("androidx.activity:activity-ktx:1.9.3")
     val m = "1.4.1"
     implementation("androidx.media3:media3-transformer:$m")
     implementation("androidx.media3:media3-effect:$m")
