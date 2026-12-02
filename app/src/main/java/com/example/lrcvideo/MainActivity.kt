@@ -1,9 +1,9 @@
 package com.example.lrcvideo
 
-import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -11,28 +11,57 @@ import android.view.Gravity
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     private var audio: Uri? = null; private var lrc: Uri? = null; private var cover: Uri? = null
     private var bg: Uri? = null; private var bgVideo: Uri? = null
     private lateinit var status: TextView
+    private lateinit var bar: ProgressBar
+    private lateinit var eta: TextView
     private lateinit var go: Button
     private lateinit var videoAudio: CheckBox
 
+    private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, i: Intent?) {
+            when (i?.action) {
+                RenderService.ACTION_PROGRESS -> {
+                    val p = i.getIntExtra("p", 0); val rem = i.getLongExtra("rem", -1L)
+                    bar.isIndeterminate = false; bar.progress = p
+                    eta.text = if (rem >= 0) "Осталось ~${rem / 60}:${"%02d".format(rem % 60)}" else "…"
+                }
+                RenderService.ACTION_DONE -> {
+                    bar.visibility = View.GONE; eta.text = ""; go.isEnabled = true
+                    status.text = i.getStringExtra("msg") ?: ""
+                }
+            }
+        }
+    }
+
     private fun picker(label: String, mime: Array<String>, onPick: (Uri) -> Unit, root: LinearLayout) {
         val btn = Button(this).apply { text = label }
-        val launcher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-            if (u != null) { onPick(u); btn.text = "✓ $label" }
+        val launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val uri = res.data?.data ?: return@registerForActivityResult
+            try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            onPick(uri); btn.text = "✓ $label"
         }
-        btn.setOnClickListener { launcher.launch(mime) }
+        btn.setOnClickListener {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            launcher.launch(i)
+        }
         root.addView(btn)
     }
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        requestNotificationPermission()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48); gravity = Gravity.CENTER_HORIZONTAL }
         picker("Аудио (mp3 / wav / ogg)", arrayOf("audio/*", "application/ogg"), { audio = it }, root)
         picker("Файл .lrc", arrayOf("*/*"), { lrc = it }, root)
@@ -41,37 +70,35 @@ class MainActivity : ComponentActivity() {
         picker("Видеофон (необязательно)", arrayOf("video/*"), { bgVideo = it }, root)
         videoAudio = CheckBox(this).apply { text = "Звук тоже из видеофона"; setPadding(0, 24, 0, 0) }
         root.addView(videoAudio)
-        go = Button(this).apply { text = "Создать видео"; setOnClickListener { render() } }
+        go = Button(this).apply { text = "Создать видео"; setOnClickListener { start() } }
         status = TextView(this).apply { setPadding(0, 48, 0, 0); textSize = 16f }
-        root.addView(go); root.addView(status); setContentView(root)
-    }
-
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-            }
+        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; visibility = View.GONE; setPadding(0, 24, 0, 0)
         }
+        eta = TextView(this).apply { textSize = 14f }
+        root.addView(go); root.addView(status); root.addView(bar); root.addView(eta)
+        setContentView(root)
+
+        val f = IntentFilter().apply {
+            addAction(RenderService.ACTION_PROGRESS); addAction(RenderService.ACTION_DONE)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(receiver, f)
     }
 
-    private fun render() {
-        val a = audio; val l = lrc; val c = cover; val b = bg; val v = bgVideo
+    override fun onDestroy() { super.onDestroy(); try { unregisterReceiver(receiver) } catch (_: Exception) {} }
+
+    private fun start() {
+        val a = audio; val l = lrc; val c = cover
         if (a == null || l == null || c == null) { status.text = "Выберите аудио, .lrc и обложку"; return }
-
-        val intent = Intent(this, RenderService::class.java).apply {
-            putExtra(RenderService.EXTRA_AUDIO, a)
-            putExtra(RenderService.EXTRA_LRC, l)
-            putExtra(RenderService.EXTRA_COVER, c)
-            if (b != null) putExtra(RenderService.EXTRA_BG, b)
-            if (v != null) putExtra(RenderService.EXTRA_VIDEO, v)
-            putExtra(RenderService.EXTRA_VIDEO_AUDIO, videoAudio.isChecked)
+        go.isEnabled = false; status.text = "Рендер запущен (можно свернуть)"
+        bar.isIndeterminate = true; bar.visibility = View.VISIBLE; eta.text = "Подготовка…"
+        val i = Intent(this, RenderService::class.java).apply {
+            putExtra("audio", a.toString()); putExtra("lrc", l.toString()); putExtra("cover", c.toString())
+            putExtra("bg", bg?.toString()); putExtra("bgVideo", bgVideo?.toString())
+            putExtra("audioFromVideo", videoAudio.isChecked)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
-        }
-        status.text = "Рендер запущен в фоне. Смотри уведомление."
+        startService(i)
     }
 }
