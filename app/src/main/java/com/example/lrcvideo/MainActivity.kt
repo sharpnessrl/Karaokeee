@@ -14,7 +14,7 @@ import android.view.Gravity
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.media3.common.AudioProcessor
+import androidx.media3.transformer.AudioProcessor
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.effect.OverlayEffect
