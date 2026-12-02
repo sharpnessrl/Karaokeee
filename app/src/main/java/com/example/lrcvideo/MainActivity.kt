@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
         val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); mmr.release()
 
         val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp, v != null)))
-        val effects = Effects(listOf<AudioProcessor>(), listOf<Effect>(overlay))
+        val effects = Effects(java.util.Collections.emptyList(), listOf<Effect>(overlay))
 
         val videoSeq: EditedMediaItemSequence
         if (v != null) {
