@@ -16,15 +16,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Presentation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.*
 import com.google.common.collect.ImmutableList
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private var audio: Uri? = null; private var lrc: Uri? = null; private var cover: Uri? = null; private var bg: Uri? = null
+    private var audio: Uri? = null; private var lrc: Uri? = null; private var cover: Uri? = null
+    private var bg: Uri? = null; private var bgVideo: Uri? = null
     private lateinit var status: TextView
     private lateinit var go: Button
+    private lateinit var videoAudio: CheckBox
     private val ui = Handler(Looper.getMainLooper())
 
     private fun picker(label: String, mime: Array<String>, onPick: (Uri) -> Unit, root: LinearLayout) {
@@ -43,13 +46,16 @@ class MainActivity : ComponentActivity() {
         picker("Файл .lrc", arrayOf("*/*"), { lrc = it }, root)
         picker("Обложка (картинка)", arrayOf("image/*"), { cover = it }, root)
         picker("Фон (картинка, необязательно)", arrayOf("image/*"), { bg = it }, root)
+        picker("Видеофон (необязательно)", arrayOf("video/*"), { bgVideo = it }, root)
+        videoAudio = CheckBox(this).apply { text = "Звук тоже из видеофона"; setPadding(0, 24, 0, 0) }
+        root.addView(videoAudio)
         go = Button(this).apply { text = "Создать видео"; setOnClickListener { render() } }
         status = TextView(this).apply { setPadding(0, 48, 0, 0); textSize = 16f; setTextColor(Color.DKGRAY) }
         root.addView(go); root.addView(status); setContentView(root)
     }
 
     private fun render() {
-        val a = audio; val l = lrc; val c = cover; val b = bg
+        val a = audio; val l = lrc; val c = cover; val b = bg; val v = bgVideo
         if (a == null || l == null || c == null) { status.text = "Выберите аудио, .lrc и обложку"; return }
         go.isEnabled = false; status.text = "Подготовка…"
         val lines = parseLrc(contentResolver.openInputStream(l)!!.bufferedReader().readText())
@@ -59,17 +65,41 @@ class MainActivity : ComponentActivity() {
         val mmr = MediaMetadataRetriever().apply { setDataSource(this@MainActivity, a) }
         val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); mmr.release()
 
-        val black = File(cacheDir, "black.png").also {
-            Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
-                .compress(Bitmap.CompressFormat.PNG, 100, it.outputStream())
+        val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp, v != null)))
+
+        val videoSeq: EditedMediaItemSequence
+        if (v != null) {
+            val vmmr = MediaMetadataRetriever().apply { setDataSource(this@MainActivity, v) }
+            val bgDur = (vmmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L).coerceAtLeast(1L)
+            vmmr.release()
+            val pres = Presentation.createForWidthAndHeight(1280, 720, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROPPING)
+            val items = ArrayList<EditedMediaItem>()
+            var left = durMs
+            while (left > 0) {
+                val end = minOf(bgDur, left)
+                val mi = MediaItem.Builder().setUri(v)
+                    .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(end).build())
+                    .build()
+                items += EditedMediaItem.Builder(mi)
+                    .setRemoveAudio(!videoAudio.isChecked)
+                    .setEffects(Effects(listOf(pres), listOf<Effect>(overlay)))
+                    .build()
+                left -= end
+            }
+            videoSeq = EditedMediaItemSequence(items)
+        } else {
+            val black = File(cacheDir, "black.png").also {
+                Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
+                    .compress(Bitmap.CompressFormat.PNG, 100, it.outputStream())
+            }
+            val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(black)))
+                .setDurationUs(durMs * 1000).setFrameRate(30)
+                .setEffects(Effects(listOf(), listOf<Effect>(overlay))).build()
+            videoSeq = EditedMediaItemSequence(listOf(video))
         }
-        val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp)))
-        val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(black)))
-            .setDurationUs(durMs * 1000).setFrameRate(30)
-            .setEffects(Effects(listOf(), listOf<Effect>(overlay))).build()
+
         val sound = EditedMediaItem.Builder(MediaItem.fromUri(a)).setRemoveVideo(true).build()
-        val comp = Composition.Builder(listOf(
-            EditedMediaItemSequence(listOf(video)), EditedMediaItemSequence(listOf(sound)))).build()
+        val comp = Composition.Builder(listOf(videoSeq, EditedMediaItemSequence(listOf(sound)))).build()
 
         val out = File(cacheDir, "out.mp4").also { it.delete() }
         val tr = Transformer.Builder(this).addListener(object : Transformer.Listener {

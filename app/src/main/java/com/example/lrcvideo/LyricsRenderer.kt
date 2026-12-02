@@ -21,11 +21,13 @@ fun parseLrc(src: String): List<Line> {
     return out.sortedBy { it.t }
 }
 
-/** Кадр 1280x720: справа обложка, слева закруглённое окно; строки выезжают снизу вверх. */
+/** Кадр 1280x720: справа обложка, слева закруглённое окно; строки выезжают снизу вверх.
+ *  transparentBg = true → фон прозрачный (виден видеофон под оверлеем). */
 class LyricsRenderer(
     cover: Bitmap,
     private val lines: List<Line>,
-    background: Bitmap? = null
+    background: Bitmap? = null,
+    transparentBg: Boolean = false
 ) : BitmapOverlay() {
     private val W = 1280; private val H = 720
     private val panel = RectF(50f, 60f, 700f, 660f)
@@ -35,17 +37,19 @@ class LyricsRenderer(
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 44f; typeface = Typeface.DEFAULT_BOLD; color = Color.WHITE }
     private val layouts: List<StaticLayout>
     private val gap = 34f
-    private val anchor = 540f   // низ окна: активная строка встаёт сюда, старые уезжают вверх
+    private val anchor = 540f
 
     init {
         val s = minOf(cover.width, cover.height)
         val sq = Bitmap.createBitmap(cover, (cover.width - s) / 2, (cover.height - s) / 2, s, s)
         coverBmp = Bitmap.createScaledBitmap(sq, 440, 440, true)
-        bg = if (background != null) {
-            cropToFill(background, W, H).also { Canvas(it).drawColor(Color.argb(110, 0, 0, 0)) }
-        } else {
-            val small = Bitmap.createScaledBitmap(sq, 24, 24, true)
-            Bitmap.createScaledBitmap(small, W, H, true).also { Canvas(it).drawColor(Color.argb(120, 0, 0, 0)) }
+        bg = when {
+            transparentBg -> Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+            background != null -> cropToFill(background, W, H).also { Canvas(it).drawColor(Color.argb(110, 0, 0, 0)) }
+            else -> {
+                val small = Bitmap.createScaledBitmap(sq, 24, 24, true)
+                Bitmap.createScaledBitmap(small, W, H, true).also { Canvas(it).drawColor(Color.argb(120, 0, 0, 0)) }
+            }
         }
         layouts = lines.map {
             StaticLayout.Builder.obtain(it.text, 0, it.text.length, tp, 560)
@@ -71,18 +75,15 @@ class LyricsRenderer(
         val c = Canvas(bmp)
         c.drawBitmap(bg, 0f, 0f, null)
 
-        // обложка с закруглёнными краями и тенью
         val sh = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; setShadowLayer(40f, 0f, 16f, Color.argb(160, 0, 0, 0)) }
         c.drawRoundRect(coverRect, 48f, 48f, sh)
         c.save(); c.clipPath(Path().apply { addRoundRect(coverRect, 48f, 48f, Path.Direction.CW) })
         c.drawBitmap(coverBmp, coverRect.left, coverRect.top, null); c.restore()
 
-        // простое закруглённое окно
         val rr = Path().apply { addRoundRect(panel, 40f, 40f, Path.Direction.CW) }
         c.save(); c.clipPath(rr)
         c.drawRoundRect(panel, 40f, 40f, Paint().apply { color = Color.argb(170, 12, 12, 16) })
 
-        // текст: новая строка появляется снизу и поднимается, старые уезжают вверх
         var active = -1
         for (i in lines.indices) if (lines[i].t <= t) active = i else break
         if (active >= 0) {
@@ -91,13 +92,13 @@ class LyricsRenderer(
             for (k in maxOf(0, active - 5)..active) {
                 val a = active - k
                 fun top(age: Int): Float {
-                    if (age < 0) return anchor + 70f   // ещё не появилась: ниже окна, обрезана
+                    if (age < 0) return anchor + 70f
                     var y = anchor - layouts[active].height
                     for (j in 1..age) y -= layouts[active - j].height + gap
                     return y
                 }
                 val y = top(a - 1) + (top(a) - top(a - 1)) * e
-                val al = alphaAt(a - 1) + (alphaAt(a) - alphaAt(a - 1)) * e
+                val al = alphaAt(a - 1) + (alphaAt(a - 1) * 0f + alphaAt(a) - alphaAt(a - 1)) * e
                 if (al <= 0.01f) continue
                 p.alpha = (255 * al).toInt()
                 c.save(); c.translate(panel.left + 45f, panel.top + y)
