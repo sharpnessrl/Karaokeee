@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.media3.common.AudioProcessor
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.effect.OverlayEffect
@@ -65,7 +66,7 @@ class MainActivity : ComponentActivity() {
         val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); mmr.release()
 
         val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp, v != null)))
-        val effects = Effects(listOf<Effect>(), listOf<Effect>(overlay))
+        val effects = Effects(listOf<AudioProcessor>(), listOf<Effect>(overlay))
 
         val videoSeq: EditedMediaItemSequence
         if (v != null) {
@@ -77,8 +78,13 @@ class MainActivity : ComponentActivity() {
             var left = durMs
             while (left > 0) {
                 val end = minOf(bgDur, left)
+                val clip = MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionUs(0)
+                    .setEndPositionUs(end * 1000)
+                    .build()
                 val mi = MediaItem.fromUri(v).buildUpon()
-                    .setClipFromPositionMs(0).setClipToPositionMs(end).build()
+                    .setClippingConfiguration(clip)
+                    .build()
                 items += EditedMediaItem.Builder(mi)
                     .setRemoveAudio(!videoAudio.isChecked)
                     .setEffects(effects)
