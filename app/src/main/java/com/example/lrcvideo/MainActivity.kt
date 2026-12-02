@@ -18,8 +18,9 @@ class MainActivity : ComponentActivity() {
     private var audio: Uri? = null; private var lrc: Uri? = null; private var cover: Uri? = null
     private var bg: Uri? = null; private var bgVideo: Uri? = null
     private lateinit var status: TextView
+    private lateinit var stage: TextView
     private lateinit var bar: ProgressBar
-    private lateinit var eta: TextView
+    private lateinit var info: TextView
     private lateinit var go: Button
     private lateinit var videoAudio: CheckBox
 
@@ -29,12 +30,30 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(ctx: Context?, i: Intent?) {
             when (i?.action) {
                 RenderService.ACTION_PROGRESS -> {
-                    val p = i.getIntExtra("p", 0); val rem = i.getLongExtra("rem", -1L)
-                    bar.isIndeterminate = false; bar.progress = p
-                    eta.text = if (rem >= 0) "Осталось ~${rem / 60}:${"%02d".format(rem % 60)}" else "…"
+                    val p = i.getIntExtra("p", 0)
+                    val rem = i.getLongExtra("rem", -1L)
+                    val frame = i.getIntExtra("frame", 0)
+                    val total = i.getIntExtra("total", 0)
+                    val fps = i.getDoubleExtra("fps", 0.0)
+                    val stageText = i.getStringExtra("stage") ?: ""
+                    
+                    stage.text = stageText
+                    bar.isIndeterminate = false
+                    bar.progress = p
+                    
+                    if (rem >= 0) {
+                        info.text = "Кадр $frame/$total • Осталось ~${rem / 60}:${"%02d".format(rem % 60)}"
+                    } else if (fps > 0) {
+                        info.text = "Кадр $frame/$total • ${String.format("%.1f", fps)} к/с"
+                    } else {
+                        info.text = "Подготовка..."
+                    }
                 }
                 RenderService.ACTION_DONE -> {
-                    bar.visibility = View.GONE; eta.text = ""; go.isEnabled = true
+                    bar.visibility = View.GONE
+                    stage.text = ""
+                    info.text = ""
+                    go.isEnabled = true
                     status.text = i.getStringExtra("msg") ?: ""
                 }
             }
@@ -73,11 +92,12 @@ class MainActivity : ComponentActivity() {
         root.addView(videoAudio)
         go = Button(this).apply { text = "Создать видео"; setOnClickListener { start() } }
         status = TextView(this).apply { setPadding(0, 48, 0, 0); textSize = 16f }
+        stage = TextView(this).apply { textSize = 18f; setPadding(0, 24, 0, 0) }
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100; visibility = View.GONE; setPadding(0, 24, 0, 0)
+            max = 100; visibility = View.GONE; setPadding(0, 16, 0, 0)
         }
-        eta = TextView(this).apply { textSize = 14f }
-        root.addView(go); root.addView(status); root.addView(bar); root.addView(eta)
+        info = TextView(this).apply { textSize = 14f }
+        root.addView(go); root.addView(status); root.addView(stage); root.addView(bar); root.addView(info)
         setContentView(root)
 
         val f = IntentFilter().apply {
@@ -93,7 +113,8 @@ class MainActivity : ComponentActivity() {
         val a = audio; val l = lrc; val c = cover
         if (a == null || l == null || c == null) { status.text = "Выберите аудио, .lrc и обложку"; return }
         go.isEnabled = false; status.text = "Рендер запущен (можно свернуть)"
-        bar.isIndeterminate = true; bar.visibility = View.VISIBLE; eta.text = "Подготовка…"
+        stage.text = "Подготовка..."
+        bar.isIndeterminate = true; bar.visibility = View.VISIBLE; info.text = "..."
         val i = Intent(this, RenderService::class.java).apply {
             putExtra("audio", a.toString()); putExtra("lrc", l.toString()); putExtra("cover", c.toString())
             putExtra("bg", bg?.toString()); putExtra("bgVideo", bgVideo?.toString())
