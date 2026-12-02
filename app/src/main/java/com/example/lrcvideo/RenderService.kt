@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -46,9 +45,7 @@ class RenderService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
         val notif = build("Подготовка…", "", 0, true)
-        if (Build.VERSION.SDK_INT >= 34)
-            startForeground(NOTIF, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
-        else startForeground(NOTIF, notif)
+        startForeground(NOTIF, notif)
 
         val a = Uri.parse(intent!!.getStringExtra("audio")!!)
         val l = Uri.parse(intent.getStringExtra("lrc")!!)
@@ -127,7 +124,7 @@ class RenderService : Service() {
         nm().notify(NOTIF, build(if (ok) "Рендер завершён" else "Ошибка рендера", msg, if (ok) 100 else 0, false))
         if (ok) save()
         sendBroadcast(Intent(ACTION_DONE).setPackage(packageName).putExtra("ok", ok).putExtra("msg", msg))
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_DETACH) else stopForeground(true)
+        stopForeground(true)
         stopSelf()
     }
 
