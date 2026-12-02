@@ -16,7 +16,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Presentation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.*
 import com.google.common.collect.ImmutableList
@@ -66,23 +65,23 @@ class MainActivity : ComponentActivity() {
         val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); mmr.release()
 
         val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp, v != null)))
+        val effects = Effects(listOf<Effect>(), listOf<Effect>(overlay))
 
         val videoSeq: EditedMediaItemSequence
         if (v != null) {
+            // Зацикливаем видеофон до длины трека
             val vmmr = MediaMetadataRetriever().apply { setDataSource(this@MainActivity, v) }
             val bgDur = (vmmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L).coerceAtLeast(1L)
             vmmr.release()
-            val pres = Presentation.createForWidthAndHeight(1280, 720, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROPPING)
             val items = ArrayList<EditedMediaItem>()
             var left = durMs
             while (left > 0) {
                 val end = minOf(bgDur, left)
-                val mi = MediaItem.Builder().setUri(v)
-                    .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(end).build())
-                    .build()
+                val mi = MediaItem.fromUri(v).buildUpon()
+                    .setClipFromPositionMs(0).setClipToPositionMs(end).build()
                 items += EditedMediaItem.Builder(mi)
                     .setRemoveAudio(!videoAudio.isChecked)
-                    .setEffects(Effects(listOf(pres), listOf<Effect>(overlay)))
+                    .setEffects(effects)
                     .build()
                 left -= end
             }
@@ -93,8 +92,8 @@ class MainActivity : ComponentActivity() {
                     .compress(Bitmap.CompressFormat.PNG, 100, it.outputStream())
             }
             val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(black)))
-                .setDurationUs(durMs * 1000).setFrameRate(30)
-                .setEffects(Effects(listOf(), listOf<Effect>(overlay))).build()
+                .setFrameRate(30)
+                .setEffects(effects).build()
             videoSeq = EditedMediaItemSequence(listOf(video))
         }
 
