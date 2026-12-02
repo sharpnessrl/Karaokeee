@@ -22,7 +22,7 @@ import com.google.common.collect.ImmutableList
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private var audio: Uri? = null; private var lrc: Uri? = null; private var cover: Uri? = null
+    private var audio: Uri? = null; private var lrc: Uri? = null; private var cover: Uri? = null; private var bg: Uri? = null
     private lateinit var status: TextView
     private lateinit var go: Button
     private val ui = Handler(Looper.getMainLooper())
@@ -42,18 +42,20 @@ class MainActivity : ComponentActivity() {
         picker("Аудио (mp3 / wav / ogg)", arrayOf("audio/*", "application/ogg"), { audio = it }, root)
         picker("Файл .lrc", arrayOf("*/*"), { lrc = it }, root)
         picker("Обложка (картинка)", arrayOf("image/*"), { cover = it }, root)
+        picker("Фон (картинка, необязательно)", arrayOf("image/*"), { bg = it }, root)
         go = Button(this).apply { text = "Создать видео"; setOnClickListener { render() } }
         status = TextView(this).apply { setPadding(0, 48, 0, 0); textSize = 16f; setTextColor(Color.DKGRAY) }
         root.addView(go); root.addView(status); setContentView(root)
     }
 
     private fun render() {
-        val a = audio; val l = lrc; val c = cover
-        if (a == null || l == null || c == null) { status.text = "Выберите все три файла"; return }
+        val a = audio; val l = lrc; val c = cover; val b = bg
+        if (a == null || l == null || c == null) { status.text = "Выберите аудио, .lrc и обложку"; return }
         go.isEnabled = false; status.text = "Подготовка…"
         val lines = parseLrc(contentResolver.openInputStream(l)!!.bufferedReader().readText())
         if (lines.isEmpty()) { status.text = "В .lrc нет строк с временем"; go.isEnabled = true; return }
         val coverBmp = contentResolver.openInputStream(c)!!.use { BitmapFactory.decodeStream(it) }
+        val bgBmp = if (b != null) contentResolver.openInputStream(b)!!.use { BitmapFactory.decodeStream(it) } else null
         val mmr = MediaMetadataRetriever().apply { setDataSource(this@MainActivity, a) }
         val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong(); mmr.release()
 
@@ -61,7 +63,7 @@ class MainActivity : ComponentActivity() {
             Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
                 .compress(Bitmap.CompressFormat.PNG, 100, it.outputStream())
         }
-        val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines)))
+        val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp)))
         val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(black)))
             .setDurationUs(durMs * 1000).setFrameRate(30)
             .setEffects(Effects(listOf(), listOf<Effect>(overlay))).build()
