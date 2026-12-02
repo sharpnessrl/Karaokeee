@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -45,7 +46,7 @@ class RenderService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
         val notif = build("Подготовка…", "", 0, true)
-        startForeground(NOTIF, notif)
+        startForeground(NOTIF, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
         val a = Uri.parse(intent!!.getStringExtra("audio")!!)
         val l = Uri.parse(intent.getStringExtra("lrc")!!)
