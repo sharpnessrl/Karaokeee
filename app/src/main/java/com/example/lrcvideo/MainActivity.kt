@@ -105,8 +105,8 @@ class MainActivity : ComponentActivity() {
         if (lines.isEmpty()) { status.text = "В .lrc нет строк"; go.isEnabled = true; return }
 
         val coverBmp = contentResolver.openInputStream(c)!!.use { BitmapFactory.decodeStream(it) }
-        val bgBmp = if (bg != null) contentResolver.openInputStream(bg)!!.use { BitmapFactory.decodeStream(it) } else null
-
+        val bgUri = bg
+val bgBmp = if (bgUri != null) contentResolver.openInputStream(bgUri)!!.use { BitmapFactory.decodeStream(it) } else null
         val mmr = MediaMetadataRetriever().apply { setDataSource(this@MainActivity, a) }
         val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
         val autoTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
