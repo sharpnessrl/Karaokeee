@@ -21,39 +21,71 @@ fun parseLrc(src: String): List<Line> {
     return out.sortedBy { it.t }
 }
 
-/** Кадр 1280x720: справа обложка, слева закруглённое окно; строки выезжают снизу вверх.
- *  transparentBg = true → фон прозрачный (виден видеофон под оверлеем). */
 class LyricsRenderer(
     cover: Bitmap,
     private val lines: List<Line>,
-    background: Bitmap? = null,
-    transparentBg: Boolean = false
+    background: Bitmap?,
+    private val cfg: RenderConfig
 ) : BitmapOverlay() {
-    private val W = 1280; private val H = 720
-    private val panel = RectF(50f, 60f, 700f, 660f)
-    private val coverRect = RectF(790f, 140f, 1230f, 580f)
+
+    private val W = cfg.width; private val H = cfg.height
     private val coverBmp: Bitmap
     private val bg: Bitmap
-    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 44f; typeface = Typeface.DEFAULT_BOLD; color = Color.WHITE }
+    private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = if (cfg.layout == LayoutPreset.VERTICAL) 52f else 44f
+        typeface = Typeface.DEFAULT_BOLD; color = Color.WHITE
+    }
     private val layouts: List<StaticLayout>
-    private val gap = 34f
-    private val anchor = 540f
+    private val coverRect: RectF
+    private val panelRect: RectF
+    private val titleRect: RectF?
+    private val progressRect: RectF?
 
     init {
         val s = minOf(cover.width, cover.height)
         val sq = Bitmap.createBitmap(cover, (cover.width - s) / 2, (cover.height - s) / 2, s, s)
-        coverBmp = Bitmap.createScaledBitmap(sq, 440, 440, true)
+        coverBmp = when (cfg.layout) {
+            LayoutPreset.VERTICAL -> Bitmap.createScaledBitmap(sq, 560, 560, true)
+            LayoutPreset.SPLIT -> Bitmap.createScaledBitmap(sq, 200, 200, true)
+            else -> Bitmap.createScaledBitmap(sq, 480, 480, true)
+        }
+
         bg = when {
-            transparentBg -> Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+            cfg.useGreenscreen -> {
+                val g = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+                Canvas(g).drawColor(Color.rgb(0, 255, 0)); g
+            }
             background != null -> cropToFill(background, W, H).also { Canvas(it).drawColor(Color.argb(110, 0, 0, 0)) }
             else -> {
                 val small = Bitmap.createScaledBitmap(sq, 24, 24, true)
                 Bitmap.createScaledBitmap(small, W, H, true).also { Canvas(it).drawColor(Color.argb(120, 0, 0, 0)) }
             }
         }
+
+        when (cfg.layout) {
+            LayoutPreset.VERTICAL -> {
+                coverRect = RectF(80f, 80f, 640f, 640f)
+                panelRect = RectF(40f, 700f, 680f, 1240f)
+                titleRect = null; progressRect = null
+            }
+            LayoutPreset.SPLIT -> {
+                coverRect = RectF(40f, 60f, 260f, 280f)
+                panelRect = RectF(300f, 40f, 1240f, 680f)
+                titleRect = RectF(40f, 320f, 280f, 420f)
+                progressRect = RectF(40f, 460f, 280f, 490f)
+            }
+            else -> {
+                coverRect = RectF(60f, 120f, 540f, 600f)
+                panelRect = RectF(600f, 60f, 1240f, 660f)
+                titleRect = RectF(60f, 40f, 540f, 110f)
+                progressRect = RectF(60f, 620f, 540f, 650f)
+            }
+        }
+
+        val panelWidth = (panelRect.right - panelRect.left - 80).toInt()
         layouts = lines.map {
-            StaticLayout.Builder.obtain(it.text, 0, it.text.length, tp, 560)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
+            StaticLayout.Builder.obtain(it.text, 0, it.text.length, tp, panelWidth)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         }
     }
 
@@ -65,12 +97,13 @@ class LyricsRenderer(
         return Bitmap.createScaledBitmap(crop, w, h, true)
     }
 
-    override fun getBitmap(presentationTimeUs: Long): Bitmap = frame(presentationTimeUs / 1e6)
+    override fun getBitmap(presentationTimeUs: Long): Bitmap =
+        frame(presentationTimeUs / 1e6, cfg.durationMs / 1000.0)
 
     private fun ease(x: Double): Float { val c = x.coerceIn(0.0, 1.0); return (1 - Math.pow(1 - c, 3.0)).toFloat() }
     private fun alphaAt(a: Int) = if (a < 0) 0f else (1f - 0.22f * a).coerceAtLeast(0f)
 
-    private fun frame(t: Double): Bitmap {
+    private fun frame(t: Double, totalSec: Double): Bitmap {
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawBitmap(bg, 0f, 0f, null)
@@ -80,32 +113,75 @@ class LyricsRenderer(
         c.save(); c.clipPath(Path().apply { addRoundRect(coverRect, 48f, 48f, Path.Direction.CW) })
         c.drawBitmap(coverBmp, coverRect.left, coverRect.top, null); c.restore()
 
-        val rr = Path().apply { addRoundRect(panel, 40f, 40f, Path.Direction.CW) }
+        if (cfg.showTitle && cfg.title != null && titleRect != null) {
+            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 28f; typeface = Typeface.DEFAULT_BOLD; color = Color.WHITE; textAlign = Paint.Align.CENTER
+            }
+            c.drawText(cfg.title!!, (titleRect.left + titleRect.right) / 2, titleRect.top + 40, titlePaint)
+        }
+
+        if (cfg.showProgressBar && progressRect != null && totalSec > 0) {
+            val progress = (t / totalSec).coerceIn(0.0, 1.0).toFloat()
+            c.drawRoundRect(progressRect, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(80, 255, 255, 255) })
+            c.drawRoundRect(RectF(progressRect.left, progressRect.top, progressRect.left + progress * progressRect.width(), progressRect.bottom), 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        }
+
+        val rr = Path().apply { addRoundRect(panelRect, 40f, 40f, Path.Direction.CW) }
         c.save(); c.clipPath(rr)
-        c.drawRoundRect(panel, 40f, 40f, Paint().apply { color = Color.argb(170, 12, 12, 16) })
+        c.drawRoundRect(panelRect, 40f, 40f, Paint().apply { color = Color.argb(170, 12, 12, 16) })
+
+        val fadeH = 140f
+        c.drawRect(panelRect.left, panelRect.top, panelRect.right, panelRect.top + fadeH, Paint().apply { shader = LinearGradient(0f, panelRect.top, 0f, panelRect.top + fadeH, Color.argb(120, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
+        c.drawRect(panelRect.left, panelRect.bottom - fadeH, panelRect.right, panelRect.bottom, Paint().apply { shader = LinearGradient(0f, panelRect.bottom - fadeH, 0f, panelRect.bottom, Color.TRANSPARENT, Color.argb(120, 0, 0, 0), Shader.TileMode.CLAMP) })
 
         var active = -1
         for (i in lines.indices) if (lines[i].t <= t) active = i else break
         if (active >= 0) {
             val e = ease((t - lines[active].t) / 0.6)
             val p = Paint(tp)
-            for (k in maxOf(0, active - 5)..active) {
+            val gap = if (cfg.layout == LayoutPreset.VERTICAL) 40f else 34f
+            val range = if (cfg.layout == LayoutPreset.VERTICAL) 5 else 4
+
+            for (k in maxOf(0, active - range)..active) {
                 val a = active - k
-                fun top(age: Int): Float {
-                    if (age < 0) return anchor + 70f
-                    var y = anchor - layouts[active].height
-                    for (j in 1..age) y -= layouts[active - j].height + gap
-                    return y
+                val y = when (cfg.textDirection) {
+                    TextDirection.BOTTOM -> {
+                        val anchor = panelRect.bottom - 80f
+                        fun pos(age: Int): Float {
+                            if (age < 0) return anchor + 70f
+                            var yy = anchor - layouts[active].height
+                            for (j in 1..age) yy -= layouts[active - j].height + gap
+                            return yy
+                        }
+                        pos(a - 1) + (pos(a) - pos(a - 1)) * e
+                    }
+                    TextDirection.TOP -> {
+                        val anchor = panelRect.top + 80f
+                        fun pos(age: Int): Float {
+                            if (age < 0) return anchor - 70f - layouts[0].height
+                            var yy = anchor
+                            for (j in 1..age) yy += layouts[active - j + 1].height + gap
+                            return yy
+                        }
+                        pos(a - 1) + (pos(a) - pos(a - 1)) * e
+                    }
                 }
-                val y = top(a - 1) + (top(a) - top(a - 1)) * e
-                val al = alphaAt(a - 1) + (alphaAt(a - 1) * 0f + alphaAt(a) - alphaAt(a - 1)) * e
+                val al = alphaAt(a - 1) + (alphaAt(a) - alphaAt(a - 1)) * e
                 if (al <= 0.01f) continue
                 p.alpha = (255 * al).toInt()
-                c.save(); c.translate(panel.left + 45f, panel.top + y)
+                val cx = (panelRect.left + panelRect.right) / 2 - layouts[k].width / 2
+                c.save(); c.translate(cx, panelRect.top + y)
                 layouts[k].paint.alpha = p.alpha; layouts[k].draw(c); c.restore()
             }
         }
         c.restore()
+
+        if (cfg.showFrame) {
+            c.drawRoundRect(panelRect, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 3f
+                shader = LinearGradient(panelRect.left, panelRect.top, panelRect.right, panelRect.bottom, Color.argb(200, 255, 255, 255), Color.argb(25, 255, 255, 255), Shader.TileMode.CLAMP)
+            })
+        }
         return bmp
     }
 }
