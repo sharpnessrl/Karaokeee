@@ -220,10 +220,10 @@ class MainActivity : ComponentActivity() {
             blankFile.outputStream().use { blankBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             blankBmp.recycle()
 
-            val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(blankFile)))
-                .setFrameRate(30)
-                .setEffects(effects)
-                .build()
+            val video = EditedMediaItem.Builder(MediaItem.fromUri(blankFile.absolutePath))
+    .setFrameRate(30)
+    .setEffects(effects)
+    .build()
 
             val comp = Composition.Builder(listOf(
                 EditedMediaItemSequence(listOf(video)),
@@ -265,11 +265,12 @@ class MainActivity : ComponentActivity() {
                 }
             })
         } catch (e: Exception) {
-            Log.e("LrcVideo", "Error", e)
-            status.text = "Ошибка: ${e::class.java.simpleName}: ${e.message ?: "без сообщения"}"
-            go.isEnabled = true
-            bar.visibility = View.GONE
-        }
+    Log.e("LrcVideo", "Error", e)
+    val stackTrace = e.stackTrace.take(5).joinToString("\n") { "  at $it" }
+    status.text = "Ошибка: ${e::class.java.simpleName}: ${e.message ?: "без сообщения"}\n$stackTrace"
+    go.isEnabled = true
+    bar.visibility = View.GONE
+}
     }
 
     private fun save(f: File) {
