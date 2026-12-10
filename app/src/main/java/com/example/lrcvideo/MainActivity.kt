@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -138,23 +139,63 @@ class MainActivity : ComponentActivity() {
         eta.text = "…"
 
         try {
-            val lines = parseLrc(contentResolver.openInputStream(l)!!.bufferedReader().readText())
+            // Читаем LRC
+            val lrcStream = contentResolver.openInputStream(l)
+            if (lrcStream == null) {
+                status.text = "Не удалось открыть .lrc файл"
+                go.isEnabled = true
+                return
+            }
+            val lines = parseLrc(lrcStream.bufferedReader().readText())
+            lrcStream.close()
+            
             if (lines.isEmpty()) {
-                status.text = "В .lrc нет строк"
+                status.text = "В .lrc нет строк с временем"
                 go.isEnabled = true
                 return
             }
 
-            val coverBmp = contentResolver.openInputStream(c)!!.use { BitmapFactory.decodeStream(it) }
-            val bgUri = bg
-            val bgBmp = if (bgUri != null) contentResolver.openInputStream(bgUri)!!.use { BitmapFactory.decodeStream(it) } else null
+            // Читаем обложку
+            val coverStream = contentResolver.openInputStream(c)
+            if (coverStream == null) {
+                status.text = "Не удалось открыть обложку"
+                go.isEnabled = true
+                return
+            }
+            val coverBmp = BitmapFactory.decodeStream(coverStream)
+            coverStream.close()
+            if (coverBmp == null) {
+                status.text = "Не удалось декодировать обложку"
+                go.isEnabled = true
+                return
+            }
 
-            val mmr = MediaMetadataRetriever().apply { setDataSource(this@MainActivity, a) }
-            val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            // Читаем фон (если есть)
+            val bgBmp = bg?.let { bgUri ->
+                val stream = contentResolver.openInputStream(bgUri)
+                if (stream != null) {
+                    val bmp = BitmapFactory.decodeStream(stream)
+                    stream.close()
+                    bmp
+                } else null
+            }
+
+            // Получаем метаданные аудио
+            val mmr = MediaMetadataRetriever()
+            mmr.setDataSource(this, a)
+            val durationStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             val autoTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
             mmr.release()
 
+            if (durationStr == null) {
+                status.text = "Не удалось получить длительность аудио"
+                go.isEnabled = true
+                return
+            }
+            val durMs = durationStr.toLong()
+
             val title = if (titleInput.text.isNullOrBlank()) autoTitle else titleInput.text.toString()
+            
             val cfg = RenderConfig.fromInputs(
                 selectedLayout(),
                 selectedDir(),
@@ -168,34 +209,49 @@ class MainActivity : ComponentActivity() {
             val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp, cfg)))
             val effects = Effects(java.util.Collections.emptyList(), listOf<Effect>(overlay))
 
-            val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(
-                File(cacheDir, "blank.png").also {
-                    Bitmap.createBitmap(cfg.width, cfg.height, Bitmap.Config.ARGB_8888).apply {
-                        if (!cfg.useGreenscreen) eraseColor(Color.BLACK) else eraseColor(Color.rgb(0, 255, 0))
-                    }.compress(Bitmap.CompressFormat.PNG, 100, it.outputStream())
-                }
-            ))).setFrameRate(30).setEffects(effects).build()
+            // Создаем blank.png
+            val blankFile = File(cacheDir, "blank.png")
+            val blankBmp = Bitmap.createBitmap(cfg.width, cfg.height, Bitmap.Config.ARGB_8888)
+            if (!cfg.useGreenscreen) {
+                blankBmp.eraseColor(Color.BLACK)
+            } else {
+                blankBmp.eraseColor(Color.rgb(0, 255, 0))
+            }
+            blankFile.outputStream().use { blankBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            blankBmp.recycle()
+
+            val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(blankFile)))
+                .setFrameRate(30)
+                .setEffects(effects)
+                .build()
 
             val comp = Composition.Builder(listOf(
                 EditedMediaItemSequence(listOf(video)),
-                EditedMediaItemSequence(listOf(EditedMediaItem.Builder(MediaItem.fromUri(a)).setRemoveVideo(true).build()))
+                EditedMediaItemSequence(listOf(
+                    EditedMediaItem.Builder(MediaItem.fromUri(a)).setRemoveVideo(true).build()
+                ))
             )).build()
 
-            val out = File(cacheDir, "out.mp4").also { it.delete() }
+            val outFile = File(cacheDir, "out.mp4")
+            if (outFile.exists()) outFile.delete()
+
             val tr = Transformer.Builder(this).addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, r: ExportResult) {
-                    save(out)
+                    save(outFile)
                     go.isEnabled = true
                     bar.visibility = View.GONE
                     eta.text = ""
                 }
                 override fun onError(composition: Composition, r: ExportResult, e: ExportException) {
-                    status.text = "Ошибка: ${e.message}"
+                    status.text = "Ошибка рендера: ${e.message ?: "неизвестно"}"
+                    Log.e("LrcVideo", "Render error", e)
                     go.isEnabled = true
                     bar.visibility = View.GONE
                 }
             }).build()
-            tr.start(comp, out.absolutePath)
+            
+            tr.start(comp, outFile.absolutePath)
+            
             val ph = ProgressHolder()
             ui.post(object : Runnable {
                 override fun run() {
@@ -209,20 +265,28 @@ class MainActivity : ComponentActivity() {
                 }
             })
         } catch (e: Exception) {
-            status.text = "Ошибка: ${e.message}"
+            Log.e("LrcVideo", "Error", e)
+            status.text = "Ошибка: ${e::class.java.simpleName}: ${e.message ?: "без сообщения"}"
             go.isEnabled = true
             bar.visibility = View.GONE
         }
     }
 
     private fun save(f: File) {
-        val v = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, "lyrics_${System.currentTimeMillis()}.mp4")
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LrcVideo")
+        try {
+            val v = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "lyrics_${System.currentTimeMillis()}.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LrcVideo")
+            }
+            val u = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)
+            if (u != null) {
+                contentResolver.openOutputStream(u)?.use { o -> f.inputStream().use { it.copyTo(o) } }
+            }
+            status.text = "Готово! Видео в Movies/LrcVideo"
+        } catch (e: Exception) {
+            status.text = "Ошибка сохранения: ${e.message}"
+            Log.e("LrcVideo", "Save error", e)
         }
-        val u = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)!!
-        contentResolver.openOutputStream(u)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
-        status.text = "Готово! Видео в Movies/LrcVideo"
     }
 }
