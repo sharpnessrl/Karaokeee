@@ -23,7 +23,9 @@ import com.google.common.collect.ImmutableList
 import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private var audio: Uri? = null; private var lrc: Uri? = null; private var cover: Uri? = null
+    private var audio: Uri? = null
+    private var lrc: Uri? = null
+    private var cover: Uri? = null
     private var bg: Uri? = null
     private lateinit var status: TextView
     private lateinit var go: Button
@@ -49,14 +51,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 48, 32, 32); gravity = Gravity.CENTER_HORIZONTAL }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 48, 32, 32)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
 
         picker("Аудио", arrayOf("audio/*", "application/ogg"), { audio = it }, root)
         picker("Файл .lrc", arrayOf("*/*"), { lrc = it }, root)
         picker("Обложка", arrayOf("image/*"), { cover = it }, root)
         picker("Фон (необязательно)", arrayOf("image/*"), { bg = it }, root)
 
-        root.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2).apply { setMargins(0, 24, 0, 24) }; setBackgroundColor(Color.LTGRAY) })
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2).apply { setMargins(0, 24, 0, 24) }
+            setBackgroundColor(Color.LTGRAY)
+        })
         root.addView(TextView(this).apply { text = "Настройки"; textSize = 18f; setPadding(0, 0, 0, 12) })
 
         root.addView(TextView(this).apply { text = "Формат:"; textSize = 14f })
@@ -78,7 +87,9 @@ class MainActivity : ComponentActivity() {
         frameCheck = CheckBox(this).apply { text = "Рамка"; setPadding(0, 12, 0, 0) }
         progressCheck = CheckBox(this).apply { text = "Прогресс-бар"; isChecked = true }
         greenscreenCheck = CheckBox(this).apply { text = "Гринскрин" }
-        root.addView(frameCheck); root.addView(progressCheck); root.addView(greenscreenCheck)
+        root.addView(frameCheck)
+        root.addView(progressCheck)
+        root.addView(greenscreenCheck)
 
         root.addView(TextView(this).apply { text = "Название (пусто = из файла):"; textSize = 14f; setPadding(0, 12, 0, 0) })
         titleInput = EditText(this).apply { hint = "Название"; setPadding(0, 8, 0, 0) }
@@ -86,62 +97,130 @@ class MainActivity : ComponentActivity() {
 
         go = Button(this).apply { text = "Создать видео"; setPadding(0, 24, 0, 0); setOnClickListener { render() } }
         status = TextView(this).apply { setPadding(0, 24, 0, 0); textSize = 16f; setTextColor(Color.DKGRAY) }
-        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE; setPadding(0, 16, 0, 0) }
+        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+            setPadding(0, 16, 0, 0)
+        }
         eta = TextView(this).apply { textSize = 14f }
-        root.addView(go); root.addView(status); root.addView(bar); root.addView(eta)
+        root.addView(go)
+        root.addView(status)
+        root.addView(bar)
+        root.addView(eta)
         setContentView(root)
     }
 
-    private fun selectedLayout() = when (layoutGroup.checkedRadioButtonId) { -1 -> LayoutPreset.HORIZONTAL; else -> (layoutGroup.findViewById<RadioButton>(layoutGroup.checkedRadioButtonId).tag as LayoutPreset) }
-    private fun selectedDir() = when (dirGroup.checkedRadioButtonId) { -1 -> TextDirection.BOTTOM; else -> (dirGroup.findViewById<RadioButton>(dirGroup.checkedRadioButtonId).tag as TextDirection) }
+    private fun selectedLayout(): LayoutPreset {
+        val id = layoutGroup.checkedRadioButtonId
+        if (id == -1) return LayoutPreset.HORIZONTAL
+        return layoutGroup.findViewById<RadioButton>(id)?.tag as? LayoutPreset ?: LayoutPreset.HORIZONTAL
+    }
+
+    private fun selectedDir(): TextDirection {
+        val id = dirGroup.checkedRadioButtonId
+        if (id == -1) return TextDirection.BOTTOM
+        return dirGroup.findViewById<RadioButton>(id)?.tag as? TextDirection ?: TextDirection.BOTTOM
+    }
 
     private fun render() {
-        val a = audio; val l = lrc; val c = cover
-        if (a == null || l == null || c == null) { status.text = "Выберите аудио, .lrc и обложку"; return }
+        val a = audio
+        val l = lrc
+        val c = cover
+        if (a == null || l == null || c == null) {
+            status.text = "Выберите аудио, .lrc и обложку"
+            return
+        }
 
-        go.isEnabled = false; status.text = "Подготовка…"; bar.visibility = View.VISIBLE; bar.isIndeterminate = true; eta.text = "…"
+        go.isEnabled = false
+        status.text = "Подготовка…"
+        bar.visibility = View.VISIBLE
+        bar.isIndeterminate = true
+        eta.text = "…"
 
-        val lines = parseLrc(contentResolver.openInputStream(l)!!.bufferedReader().readText())
-        if (lines.isEmpty()) { status.text = "В .lrc нет строк"; go.isEnabled = true; return }
-
-        val coverBmp = contentResolver.openInputStream(c)!!.use { BitmapFactory.decodeStream(it) }
-        val bgUri = bg
-val bgBmp = if (bgUri != null) contentResolver.openInputStream(bgUri)!!.use { BitmapFactory.decodeStream(it) } else null
-        val mmr = MediaMetadataRetriever().apply { setDataSource(this@MainActivity, a) }
-        val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
-        val autoTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-        mmr.release()
-
-        val title = if (titleInput.text.isNullOrBlank()) autoTitle else titleInput.text.toString()
-        val cfg = RenderConfig.fromInputs(selectedLayout(), selectedDir(), frameCheck.isChecked, progressCheck.isChecked, title, durMs, greenscreenCheck.isChecked)
-
-        val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp, cfg)))
-        val effects = Effects(java.util.Collections.emptyList(), listOf<Effect>(overlay))
-
-        val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(
-            File(cacheDir, "blank.png").also {
-                Bitmap.createBitmap(cfg.width, cfg.height, Bitmap.Config.ARGB_8888).apply { if (!cfg.useGreenscreen) eraseColor(Color.BLACK) else eraseColor(Color.rgb(0, 255, 0)) }.compress(Bitmap.CompressFormat.PNG, 100, it.outputStream())
+        try {
+            val lines = parseLrc(contentResolver.openInputStream(l)!!.bufferedReader().readText())
+            if (lines.isEmpty()) {
+                status.text = "В .lrc нет строк"
+                go.isEnabled = true
+                return
             }
-        ))).setFrameRate(30).setEffects(effects).build()
 
-        val comp = Composition.Builder(listOf(EditedMediaItemSequence(listOf(video)), EditedMediaItemSequence(listOf(EditedMediaItem.Builder(MediaItem.fromUri(a)).setRemoveVideo(true).build())))).build()
+            val coverBmp = contentResolver.openInputStream(c)!!.use { BitmapFactory.decodeStream(it) }
+            val bgUri = bg
+            val bgBmp = if (bgUri != null) contentResolver.openInputStream(bgUri)!!.use { BitmapFactory.decodeStream(it) } else null
 
-        val out = File(cacheDir, "out.mp4").also { it.delete() }
-        val tr = Transformer.Builder(this).addListener(object : Transformer.Listener {
-            override fun onCompleted(composition: Composition, r: ExportResult) { save(out); go.isEnabled = true; bar.visibility = View.GONE; eta.text = "" }
-            override fun onError(composition: Composition, r: ExportResult, e: ExportException) { status.text = "Ошибка: ${e.message}"; go.isEnabled = true; bar.visibility = View.GONE }
-        }).build()
-        tr.start(comp, out.absolutePath)
-        val ph = ProgressHolder()
-        ui.post(object : Runnable { override fun run() {
-            if (tr.getProgress(ph) != Transformer.PROGRESS_STATE_NOT_STARTED) { bar.isIndeterminate = false; bar.progress = ph.progress; eta.text = "${ph.progress}%" }
-            if (go.isEnabled) return
-            ui.postDelayed(this, 500)
-        } })
+            val mmr = MediaMetadataRetriever().apply { setDataSource(this@MainActivity, a) }
+            val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+            val autoTitle = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            mmr.release()
+
+            val title = if (titleInput.text.isNullOrBlank()) autoTitle else titleInput.text.toString()
+            val cfg = RenderConfig.fromInputs(
+                selectedLayout(),
+                selectedDir(),
+                frameCheck.isChecked,
+                progressCheck.isChecked,
+                title,
+                durMs,
+                greenscreenCheck.isChecked
+            )
+
+            val overlay = OverlayEffect(ImmutableList.of(LyricsRenderer(coverBmp, lines, bgBmp, cfg)))
+            val effects = Effects(java.util.Collections.emptyList(), listOf<Effect>(overlay))
+
+            val video = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(
+                File(cacheDir, "blank.png").also {
+                    Bitmap.createBitmap(cfg.width, cfg.height, Bitmap.Config.ARGB_8888).apply {
+                        if (!cfg.useGreenscreen) eraseColor(Color.BLACK) else eraseColor(Color.rgb(0, 255, 0))
+                    }.compress(Bitmap.CompressFormat.PNG, 100, it.outputStream())
+                }
+            ))).setFrameRate(30).setEffects(effects).build()
+
+            val comp = Composition.Builder(listOf(
+                EditedMediaItemSequence(listOf(video)),
+                EditedMediaItemSequence(listOf(EditedMediaItem.Builder(MediaItem.fromUri(a)).setRemoveVideo(true).build()))
+            )).build()
+
+            val out = File(cacheDir, "out.mp4").also { it.delete() }
+            val tr = Transformer.Builder(this).addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, r: ExportResult) {
+                    save(out)
+                    go.isEnabled = true
+                    bar.visibility = View.GONE
+                    eta.text = ""
+                }
+                override fun onError(composition: Composition, r: ExportResult, e: ExportException) {
+                    status.text = "Ошибка: ${e.message}"
+                    go.isEnabled = true
+                    bar.visibility = View.GONE
+                }
+            }).build()
+            tr.start(comp, out.absolutePath)
+            val ph = ProgressHolder()
+            ui.post(object : Runnable {
+                override fun run() {
+                    if (tr.getProgress(ph) != Transformer.PROGRESS_STATE_NOT_STARTED) {
+                        bar.isIndeterminate = false
+                        bar.progress = ph.progress
+                        eta.text = "${ph.progress}%"
+                    }
+                    if (go.isEnabled) return
+                    ui.postDelayed(this, 500)
+                }
+            })
+        } catch (e: Exception) {
+            status.text = "Ошибка: ${e.message}"
+            go.isEnabled = true
+            bar.visibility = View.GONE
+        }
     }
 
     private fun save(f: File) {
-        val v = ContentValues().apply { put(MediaStore.Video.Media.DISPLAY_NAME, "lyrics_${System.currentTimeMillis()}.mp4"); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4"); put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LrcVideo") }
+        val v = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "lyrics_${System.currentTimeMillis()}.mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LrcVideo")
+        }
         val u = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)!!
         contentResolver.openOutputStream(u)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
         status.text = "Готово! Видео в Movies/LrcVideo"
