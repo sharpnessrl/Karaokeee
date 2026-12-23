@@ -1,6 +1,8 @@
 
 package com.example.lrcvideo
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -19,12 +21,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.transformer.*
 import com.google.common.collect.ImmutableList
 import java.io.File
 
+@OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
+
     private var audio: Uri? = null
     private var lrc: Uri? = null
     private var cover: Uri? = null
@@ -34,6 +40,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var go: Button
     private lateinit var bar: ProgressBar
     private lateinit var eta: TextView
+    private lateinit var copyErrorButton: Button
+
+    private var lastErrorText = ""
 
     private val ui = Handler(Looper.getMainLooper())
 
@@ -55,9 +64,11 @@ class MainActivity : ComponentActivity() {
         }
 
         val launcher =
-            registerForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-                if (u != null) {
-                    onPick(u)
+            registerForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    onPick(uri)
                     btn.text = "✓ $label"
                 }
             }
@@ -69,8 +80,30 @@ class MainActivity : ComponentActivity() {
         root.addView(btn)
     }
 
-    override fun onCreate(s: Bundle?) {
-        super.onCreate(s)
+    private fun showError(
+        message: String,
+        throwable: Throwable? = null
+    ) {
+        lastErrorText = buildString {
+            appendLine(message)
+
+            if (throwable != null) {
+                appendLine()
+                append(Log.getStackTraceString(throwable))
+            }
+        }
+
+        status.text = lastErrorText
+        copyErrorButton.visibility = View.VISIBLE
+        go.isEnabled = true
+        bar.visibility = View.GONE
+        bar.isIndeterminate = false
+
+        Log.e("LrcVideo", message, throwable)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -203,6 +236,30 @@ class MainActivity : ComponentActivity() {
             setTextColor(Color.DKGRAY)
         }
 
+        copyErrorButton = Button(this).apply {
+            text = "Копировать ошибку"
+            visibility = View.GONE
+
+            setOnClickListener {
+                val clipboard = getSystemService(
+                    CLIPBOARD_SERVICE
+                ) as ClipboardManager
+
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText(
+                        "Ошибка LRC Video",
+                        lastErrorText
+                    )
+                )
+
+                Toast.makeText(
+                    this@MainActivity,
+                    "Ошибка скопирована",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
         bar = ProgressBar(
             this,
             null,
@@ -219,6 +276,7 @@ class MainActivity : ComponentActivity() {
 
         root.addView(go)
         root.addView(status)
+        root.addView(copyErrorButton)
         root.addView(bar)
         root.addView(eta)
 
@@ -228,9 +286,7 @@ class MainActivity : ComponentActivity() {
     private fun selectedLayout(): LayoutPreset {
         val id = layoutGroup.checkedRadioButtonId
 
-        if (id == -1) {
-            return LayoutPreset.HORIZONTAL
-        }
+        if (id == -1) return LayoutPreset.HORIZONTAL
 
         return layoutGroup.findViewById<RadioButton>(id)
             ?.tag as? LayoutPreset
@@ -240,9 +296,7 @@ class MainActivity : ComponentActivity() {
     private fun selectedDir(): TextDirection {
         val id = dirGroup.checkedRadioButtonId
 
-        if (id == -1) {
-            return TextDirection.BOTTOM
-        }
+        if (id == -1) return TextDirection.BOTTOM
 
         return dirGroup.findViewById<RadioButton>(id)
             ?.tag as? TextDirection
@@ -260,85 +314,65 @@ class MainActivity : ComponentActivity() {
         }
 
         go.isEnabled = false
+        copyErrorButton.visibility = View.GONE
+        lastErrorText = ""
+
         status.text = "Подготовка…"
         bar.visibility = View.VISIBLE
         bar.isIndeterminate = true
         eta.text = "…"
 
         try {
-            // Читаем LRC
-            val lrcStream = contentResolver.openInputStream(l)
-
-            if (lrcStream == null) {
-                status.text = "Не удалось открыть .lrc файл"
-                go.isEnabled = true
+            val lines = contentResolver.openInputStream(l)?.use {
+                parseLrc(it.bufferedReader().readText())
+            } ?: run {
+                showError("Не удалось открыть .lrc файл")
                 return
             }
-
-            val lines = parseLrc(
-                lrcStream.bufferedReader().readText()
-            )
-
-            lrcStream.close()
 
             if (lines.isEmpty()) {
-                status.text = "В .lrc нет строк с временем"
-                go.isEnabled = true
+                showError("В .lrc нет строк с временем")
                 return
             }
 
-            // Читаем обложку
-            val coverStream = contentResolver.openInputStream(c)
-
-            if (coverStream == null) {
-                status.text = "Не удалось открыть обложку"
-                go.isEnabled = true
+            val coverBmp = contentResolver.openInputStream(c)?.use {
+                BitmapFactory.decodeStream(it)
+            } ?: run {
+                showError("Не удалось открыть обложку")
                 return
             }
 
-            val coverBmp = BitmapFactory.decodeStream(coverStream)
-            coverStream.close()
-
-            if (coverBmp == null) {
-                status.text = "Не удалось декодировать обложку"
-                go.isEnabled = true
-                return
-            }
-
-            // Читаем фон
-            val bgBmp = bg?.let { bgUri ->
-                val stream = contentResolver.openInputStream(bgUri)
-
-                if (stream != null) {
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    stream.close()
-                    bmp
-                } else {
-                    null
+            val bgBmp = bg?.let { uri ->
+                contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it)
                 }
             }
 
-            // Получаем метаданные аудио
             val mmr = MediaMetadataRetriever()
-            mmr.setDataSource(this, a)
 
-            val durationStr = mmr.extractMetadata(
-                MediaMetadataRetriever.METADATA_KEY_DURATION
-            )
+            val durationStr: String?
+            val autoTitle: String?
 
-            val autoTitle = mmr.extractMetadata(
-                MediaMetadataRetriever.METADATA_KEY_TITLE
-            )
+            try {
+                mmr.setDataSource(this, a)
 
-            mmr.release()
+                durationStr = mmr.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_DURATION
+                )
 
-            if (durationStr == null) {
-                status.text = "Не удалось получить длительность аудио"
-                go.isEnabled = true
-                return
+                autoTitle = mmr.extractMetadata(
+                    MediaMetadataRetriever.METADATA_KEY_TITLE
+                )
+            } finally {
+                mmr.release()
             }
 
-            val durMs = durationStr.toLong()
+            val durMs = durationStr?.toLongOrNull()
+
+            if (durMs == null || durMs <= 0L) {
+                showError("Не удалось получить длительность аудио")
+                return
+            }
 
             val title = if (titleInput.text.isNullOrBlank()) {
                 autoTitle
@@ -368,11 +402,11 @@ class MainActivity : ComponentActivity() {
             )
 
             val effects = Effects(
-                java.util.Collections.emptyList(),
+                emptyList(),
                 listOf<Effect>(overlay)
             )
 
-            // Создаем blank.png
+            // Создание фонового изображения
             val blankFile = File(cacheDir, "blank.png")
 
             val blankBmp = Bitmap.createBitmap(
@@ -381,26 +415,33 @@ class MainActivity : ComponentActivity() {
                 Bitmap.Config.ARGB_8888
             )
 
-            if (!cfg.useGreenscreen) {
-                blankBmp.eraseColor(Color.BLACK)
-            } else {
-                blankBmp.eraseColor(Color.rgb(0, 255, 0))
-            }
+            blankBmp.eraseColor(
+                if (cfg.useGreenscreen) {
+                    Color.rgb(0, 255, 0)
+                } else {
+                    Color.BLACK
+                }
+            )
 
-            blankFile.outputStream().use {
-                blankBmp.compress(
-                    Bitmap.CompressFormat.PNG,
-                    100,
-                    it
-                )
+            blankFile.outputStream().use { output ->
+                if (!blankBmp.compress(
+                        Bitmap.CompressFormat.PNG,
+                        100,
+                        output
+                    )
+                ) {
+                    throw IllegalStateException(
+                        "Не удалось создать blank.png"
+                    )
+                }
             }
 
             blankBmp.recycle()
 
-            // ИСПРАВЛЕНИЕ:
-            // Указываем Media3 длительность изображения.
+            // Media3: явно задаём URI, MIME и длительность изображения
             val blankMediaItem = MediaItem.Builder()
-                .setUri(blankFile.absolutePath)
+                .setUri(Uri.fromFile(blankFile))
+                .setMimeType(MimeTypes.IMAGE_PNG)
                 .setImageDurationMs(durMs)
                 .build()
 
@@ -409,137 +450,123 @@ class MainActivity : ComponentActivity() {
                 .setEffects(effects)
                 .build()
 
-            // Аудиодорожка
             val audioItem = EditedMediaItem.Builder(
                 MediaItem.fromUri(a)
             )
                 .setRemoveVideo(true)
                 .build()
 
-            // Объединяем видео и аудио
-            val comp = Composition.Builder(
+            val composition = Composition.Builder(
                 listOf(
                     EditedMediaItemSequence(listOf(video)),
                     EditedMediaItemSequence(listOf(audioItem))
                 )
             ).build()
 
-            // Файл результата
             val outFile = File(cacheDir, "out.mp4")
 
             if (outFile.exists()) {
                 outFile.delete()
             }
 
-            val tr = Transformer.Builder(this)
+            val transformer = Transformer.Builder(this)
                 .addListener(object : Transformer.Listener {
 
                     override fun onCompleted(
                         composition: Composition,
-                        r: ExportResult
+                        exportResult: ExportResult
                     ) {
-                        save(outFile)
-
-                        go.isEnabled = true
-                        bar.visibility = View.GONE
-                        eta.text = ""
+                        try {
+                            save(outFile)
+                            go.isEnabled = true
+                            bar.visibility = View.GONE
+                            eta.text = ""
+                        } catch (e: Exception) {
+                            showError("Ошибка сохранения видео", e)
+                        }
                     }
 
                     override fun onError(
                         composition: Composition,
-                        r: ExportResult,
-                        e: ExportException
+                        exportResult: ExportResult,
+                        exportException: ExportException
                     ) {
-                        status.text =
-                            "Ошибка рендера: ${e.message ?: "неизвестно"}"
-
-                        Log.e("LrcVideo", "Render error", e)
-
-                        go.isEnabled = true
-                        bar.visibility = View.GONE
+                        showError(
+                            "Ошибка рендера: ${exportException.message ?: "без сообщения"}",
+                            exportException
+                        )
                     }
                 })
                 .build()
 
-            tr.start(comp, outFile.absolutePath)
+            transformer.start(
+                composition,
+                outFile.absolutePath
+            )
 
-            // Отслеживание прогресса
-            val ph = ProgressHolder()
+            val progressHolder = ProgressHolder()
 
             ui.post(object : Runnable {
                 override fun run() {
-                    if (
-                        tr.getProgress(ph) !=
-                        Transformer.PROGRESS_STATE_NOT_STARTED
-                    ) {
-                        bar.isIndeterminate = false
-                        bar.progress = ph.progress
-                        eta.text = "${ph.progress}%"
+                    if (go.isEnabled) return
+
+                    try {
+                        val state = transformer.getProgress(progressHolder)
+
+                        if (state != Transformer.PROGRESS_STATE_NOT_STARTED) {
+                            bar.isIndeterminate = false
+                            bar.progress = progressHolder.progress
+                            eta.text = "${progressHolder.progress}%"
+                        }
+                    } catch (e: Exception) {
+                        Log.e("LrcVideo", "Progress error", e)
                     }
 
-                    if (go.isEnabled) {
-                        return
+                    if (!go.isEnabled) {
+                        ui.postDelayed(this, 500)
                     }
-
-                    ui.postDelayed(this, 500)
                 }
             })
 
         } catch (e: Exception) {
-            Log.e("LrcVideo", "Error", e)
-
-            val stackTrace = e.stackTrace
-                .take(5)
-                .joinToString("\n") {
-                    "  at $it"
-                }
-
-            status.text =
-                "Ошибка: ${e::class.java.simpleName}: " +
-                "${e.message ?: "без сообщения"}\n$stackTrace"
-
-            go.isEnabled = true
-            bar.visibility = View.GONE
+            showError(
+                "Ошибка: ${e::class.java.simpleName}: ${e.message ?: "без сообщения"}",
+                e
+            )
         }
     }
 
-    private fun save(f: File) {
-        try {
-            val v = ContentValues().apply {
-                put(
-                    MediaStore.Video.Media.DISPLAY_NAME,
-                    "lyrics_${System.currentTimeMillis()}.mp4"
-                )
-
-                put(
-                    MediaStore.Video.Media.MIME_TYPE,
-                    "video/mp4"
-                )
-
-                put(
-                    MediaStore.Video.Media.RELATIVE_PATH,
-                    "Movies/LrcVideo"
-                )
-            }
-
-            val u = contentResolver.insert(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                v
+    private fun save(file: File) {
+        val values = ContentValues().apply {
+            put(
+                MediaStore.Video.Media.DISPLAY_NAME,
+                "lyrics_${System.currentTimeMillis()}.mp4"
             )
-
-            if (u != null) {
-                contentResolver.openOutputStream(u)?.use { o ->
-                    f.inputStream().use {
-                        it.copyTo(o)
-                    }
-                }
-            }
-
-            status.text = "Готово! Видео в Movies/LrcVideo"
-
-        } catch (e: Exception) {
-            status.text = "Ошибка сохранения: ${e.message}"
-            Log.e("LrcVideo", "Save error", e)
+            put(
+                MediaStore.Video.Media.MIME_TYPE,
+                "video/mp4"
+            )
+            put(
+                MediaStore.Video.Media.RELATIVE_PATH,
+                "Movies/LrcVideo"
+            )
         }
+
+        val uri = contentResolver.insert(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            values
+        ) ?: throw IllegalStateException(
+            "Не удалось создать файл видео в MediaStore"
+        )
+
+        contentResolver.openOutputStream(uri)?.use { output ->
+            file.inputStream().use { input ->
+                input.copyTo(output)
+            }
+        } ?: throw IllegalStateException(
+            "Не удалось открыть файл для записи"
+        )
+
+        status.text = "Готово! Видео в Movies/LrcVideo"
     }
 }
