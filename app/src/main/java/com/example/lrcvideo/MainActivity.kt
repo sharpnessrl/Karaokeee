@@ -1,4 +1,3 @@
-
 package com.example.lrcvideo
 
 import android.content.ClipData
@@ -35,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private var lrc: Uri? = null
     private var cover: Uri? = null
     private var bg: Uri? = null
+    private var bgVideo: Uri? = null
 
     private lateinit var status: TextView
     private lateinit var go: Button
@@ -42,16 +42,19 @@ class MainActivity : ComponentActivity() {
     private lateinit var eta: TextView
     private lateinit var copyErrorButton: Button
 
-    private var lastErrorText = ""
-
-    private val ui = Handler(Looper.getMainLooper())
-
     private lateinit var layoutGroup: RadioGroup
     private lateinit var dirGroup: RadioGroup
+    private lateinit var progressStyleGroup: RadioGroup
+
     private lateinit var frameCheck: CheckBox
     private lateinit var progressCheck: CheckBox
     private lateinit var greenscreenCheck: CheckBox
+    private lateinit var videoAudioCheck: CheckBox
     private lateinit var titleInput: EditText
+
+    private var lastErrorText = ""
+
+    private val ui = Handler(Looper.getMainLooper())
 
     private fun picker(
         label: String,
@@ -59,25 +62,43 @@ class MainActivity : ComponentActivity() {
         onPick: (Uri) -> Unit,
         root: LinearLayout
     ) {
-        val btn = Button(this).apply {
+        val button = Button(this).apply {
             text = label
         }
 
-        val launcher =
-            registerForActivityResult(
-                ActivityResultContracts.OpenDocument()
-            ) { uri ->
-                if (uri != null) {
-                    onPick(uri)
-                    btn.text = "✓ $label"
+        val launcher = registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Exception) {
                 }
-            }
 
-        btn.setOnClickListener {
+                onPick(uri)
+                button.text = "✓ $label"
+            }
+        }
+
+        button.setOnClickListener {
             launcher.launch(mime)
         }
 
-        root.addView(btn)
+        root.addView(button)
+    }
+
+    private fun addLabel(
+        root: LinearLayout,
+        value: String
+    ) {
+        root.addView(TextView(this).apply {
+            text = value
+            textSize = 14f
+            setPadding(0, 14, 0, 4)
+        })
     }
 
     private fun showError(
@@ -86,7 +107,6 @@ class MainActivity : ComponentActivity() {
     ) {
         lastErrorText = buildString {
             appendLine(message)
-
             if (throwable != null) {
                 appendLine()
                 append(Log.getStackTraceString(throwable))
@@ -99,54 +119,76 @@ class MainActivity : ComponentActivity() {
         bar.visibility = View.GONE
         bar.isIndeterminate = false
 
-        Log.e("LrcVideo", message, throwable)
+        Log.e("Karaokeee", message, throwable)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val scroll = ScrollView(this)
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 48, 32, 32)
+            setPadding(32, 32, 32, 32)
             gravity = Gravity.CENTER_HORIZONTAL
         }
 
-        picker("Аудио", arrayOf("audio/*", "application/ogg"), {
-            audio = it
-        }, root)
+        scroll.addView(root)
 
-        picker("Файл .lrc", arrayOf("*/*"), {
-            lrc = it
-        }, root)
+        addLabel(root, "Исходные файлы")
 
-        picker("Обложка", arrayOf("image/*"), {
-            cover = it
-        }, root)
+        picker(
+            "Аудиофайл",
+            arrayOf("audio/*", "application/ogg"),
+            { audio = it },
+            root
+        )
 
-        picker("Фон (необязательно)", arrayOf("image/*"), {
-            bg = it
-        }, root)
+        picker(
+            "Файл субтитров .lrc",
+            arrayOf("*/*"),
+            { lrc = it },
+            root
+        )
+
+        picker(
+            "Обложка",
+            arrayOf("image/*"),
+            { cover = it },
+            root
+        )
+
+        picker(
+            "Фон — изображение",
+            arrayOf("image/*"),
+            { bg = it },
+            root
+        )
+
+        picker(
+            "Фон — видео",
+            arrayOf("video/*"),
+            { bgVideo = it },
+            root
+        )
+
+        videoAudioCheck = CheckBox(this).apply {
+            text = "Брать музыку из видеофона"
+            setPadding(0, 12, 0, 0)
+        }
+        root.addView(videoAudioCheck)
 
         root.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 2
             ).apply {
-                setMargins(0, 24, 0, 24)
+                setMargins(0, 20, 0, 12)
             }
             setBackgroundColor(Color.LTGRAY)
         })
 
-        root.addView(TextView(this).apply {
-            text = "Настройки"
-            textSize = 18f
-            setPadding(0, 0, 0, 12)
-        })
-
-        root.addView(TextView(this).apply {
-            text = "Формат:"
-            textSize = 14f
-        })
+        addLabel(root, "Формат видео")
 
         layoutGroup = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
@@ -167,23 +209,19 @@ class MainActivity : ComponentActivity() {
         (layoutGroup.getChildAt(0) as RadioButton).isChecked = true
         root.addView(layoutGroup)
 
-        root.addView(TextView(this).apply {
-            text = "Текст:"
-            textSize = 14f
-            setPadding(0, 12, 0, 0)
-        })
+        addLabel(root, "Направление текста")
 
         dirGroup = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
         }
 
         listOf(
-            "Снизу ↑" to TextDirection.BOTTOM,
-            "Сверху ↓" to TextDirection.TOP
-        ).forEach { (name, dir) ->
+            "Снизу вверх" to TextDirection.BOTTOM,
+            "Сверху вниз" to TextDirection.TOP
+        ).forEach { (name, direction) ->
             dirGroup.addView(RadioButton(this).apply {
                 text = name
-                tag = dir
+                tag = direction
                 setPadding(0, 8, 16, 8)
             })
         }
@@ -191,48 +229,66 @@ class MainActivity : ComponentActivity() {
         (dirGroup.getChildAt(0) as RadioButton).isChecked = true
         root.addView(dirGroup)
 
-        frameCheck = CheckBox(this).apply {
-            text = "Рамка"
-            setPadding(0, 12, 0, 0)
-        }
+        addLabel(root, "Прогресс-бар")
 
         progressCheck = CheckBox(this).apply {
-            text = "Прогресс-бар"
+            text = "Показывать прогресс-бар"
             isChecked = true
+        }
+        root.addView(progressCheck)
+
+        progressStyleGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+        }
+
+        listOf(
+            "Полоса с миниатюрами" to ProgressStyle.THUMBNAILS,
+            "Волнообразная полоса" to ProgressStyle.WAVE,
+            "Музыкальная анимация" to ProgressStyle.MUSIC
+        ).forEach { (name, style) ->
+            progressStyleGroup.addView(RadioButton(this).apply {
+                text = name
+                tag = style
+                setPadding(0, 6, 0, 6)
+            })
+        }
+
+        (progressStyleGroup.getChildAt(0) as RadioButton).isChecked = true
+        root.addView(progressStyleGroup)
+
+        progressCheck.setOnCheckedChangeListener { _, checked ->
+            for (i in 0 until progressStyleGroup.childCount) {
+                progressStyleGroup.getChildAt(i).isEnabled = checked
+            }
+        }
+
+        frameCheck = CheckBox(this).apply {
+            text = "Рамка вокруг обложки"
+            setPadding(0, 12, 0, 0)
         }
 
         greenscreenCheck = CheckBox(this).apply {
-            text = "Гринскрин"
+            text = "Режим гринскрина"
         }
 
         root.addView(frameCheck)
-        root.addView(progressCheck)
         root.addView(greenscreenCheck)
 
-        root.addView(TextView(this).apply {
-            text = "Название (пусто = из файла):"
-            textSize = 14f
-            setPadding(0, 12, 0, 0)
-        })
+        addLabel(root, "Название композиции")
 
         titleInput = EditText(this).apply {
-            hint = "Название"
-            setPadding(0, 8, 0, 0)
+            hint = "Пусто — взять из аудиофайла"
         }
-
         root.addView(titleInput)
 
         go = Button(this).apply {
             text = "Создать видео"
-            setPadding(0, 24, 0, 0)
-            setOnClickListener {
-                render()
-            }
+            setOnClickListener { render() }
         }
 
         status = TextView(this).apply {
-            setPadding(0, 24, 0, 0)
-            textSize = 16f
+            setPadding(0, 18, 0, 0)
+            textSize = 14f
             setTextColor(Color.DKGRAY)
         }
 
@@ -247,7 +303,7 @@ class MainActivity : ComponentActivity() {
 
                 clipboard.setPrimaryClip(
                     ClipData.newPlainText(
-                        "Ошибка LRC Video",
+                        "Ошибка Karaokeee",
                         lastErrorText
                     )
                 )
@@ -267,7 +323,6 @@ class MainActivity : ComponentActivity() {
         ).apply {
             max = 100
             visibility = View.GONE
-            setPadding(0, 16, 0, 0)
         }
 
         eta = TextView(this).apply {
@@ -280,12 +335,11 @@ class MainActivity : ComponentActivity() {
         root.addView(bar)
         root.addView(eta)
 
-        setContentView(root)
+        setContentView(scroll)
     }
 
     private fun selectedLayout(): LayoutPreset {
         val id = layoutGroup.checkedRadioButtonId
-
         if (id == -1) return LayoutPreset.HORIZONTAL
 
         return layoutGroup.findViewById<RadioButton>(id)
@@ -293,14 +347,60 @@ class MainActivity : ComponentActivity() {
             ?: LayoutPreset.HORIZONTAL
     }
 
-    private fun selectedDir(): TextDirection {
+    private fun selectedDirection(): TextDirection {
         val id = dirGroup.checkedRadioButtonId
-
         if (id == -1) return TextDirection.BOTTOM
 
         return dirGroup.findViewById<RadioButton>(id)
             ?.tag as? TextDirection
             ?: TextDirection.BOTTOM
+    }
+
+    private fun selectedProgressStyle(): ProgressStyle {
+        val id = progressStyleGroup.checkedRadioButtonId
+        if (id == -1) return ProgressStyle.THUMBNAILS
+
+        return progressStyleGroup.findViewById<RadioButton>(id)
+            ?.tag as? ProgressStyle
+            ?: ProgressStyle.THUMBNAILS
+    }
+
+    private fun readDuration(uri: Uri): Long {
+        val retriever = MediaMetadataRetriever()
+
+        return try {
+            retriever.setDataSource(this, uri)
+
+            retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull()
+                ?: throw IllegalStateException(
+                    "Не удалось определить длительность файла: $uri"
+                )
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun readTitle(uri: Uri): String? {
+        val retriever = MediaMetadataRetriever()
+
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_TITLE
+            )
+        } finally {
+            retriever.release()
+        }
+    }
+
+    private fun readBitmap(uri: Uri): Bitmap {
+        return contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it)
+        } ?: throw IllegalStateException(
+            "Не удалось открыть изображение"
+        )
     }
 
     private fun saveBitmap(
@@ -315,19 +415,69 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 throw IllegalStateException(
-                    "Не удалось записать изображение фона"
+                    "Не удалось сохранить фоновое изображение"
                 )
             }
         }
     }
 
-    private fun render() {
-        val a = audio
-        val l = lrc
-        val c = cover
+    private fun makeVisualItem(
+        mediaItem: MediaItem,
+        renderer: LyricsRenderer,
+        removeAudio: Boolean
+    ): EditedMediaItem {
+        val panel = renderer.glassPanelRect
 
-        if (a == null || l == null || c == null) {
-            status.text = "Выберите аудио, .lrc и обложку"
+        val glass = LiquidGlassEffect(
+            panelLeft = panel.left,
+            panelTop = panel.top,
+            panelRight = panel.right,
+            panelBottom = panel.bottom,
+            cornerRadius = 40f,
+            refractionStrength = 23f,
+            chromaticAberration = 1.2f,
+            opacity = 1f
+        )
+
+        val overlay = OverlayEffect(
+            mutableListOf<TextureOverlay>(renderer)
+        )
+
+        val effects = Effects(
+            emptyList(),
+            listOf<Effect>(
+                glass,
+                overlay
+            )
+        )
+
+        return EditedMediaItem.Builder(mediaItem)
+            .setRemoveAudio(removeAudio)
+            .setFrameRate(30)
+            .setEffects(effects)
+            .build()
+    }
+
+    private fun render() {
+        val lyricUri = lrc
+        val coverUri = cover
+        val videoUri = bgVideo
+        val imageUri = bg
+
+        val useVideoAudio = videoAudioCheck.isChecked
+
+        if (lyricUri == null || coverUri == null) {
+            status.text = "Выберите LRC-файл и обложку"
+            return
+        }
+
+        if (useVideoAudio && videoUri == null) {
+            status.text = "Для музыки из видео выберите видеофон"
+            return
+        }
+
+        if (!useVideoAudio && audio == null) {
+            status.text = "Выберите аудиофайл"
             return
         }
 
@@ -338,160 +488,186 @@ class MainActivity : ComponentActivity() {
         status.text = "Подготовка…"
         bar.visibility = View.VISIBLE
         bar.isIndeterminate = true
-        eta.text = "…"
+        eta.text = ""
 
         try {
-            val lines = contentResolver.openInputStream(l)?.use {
+            val lines = contentResolver.openInputStream(lyricUri)?.use {
                 parseLrc(it.bufferedReader().readText())
-            } ?: run {
-                showError("Не удалось открыть .lrc файл")
-                return
-            }
+            } ?: throw IllegalStateException(
+                "Не удалось прочитать LRC-файл"
+            )
 
             if (lines.isEmpty()) {
-                showError("В .lrc нет строк с временем")
-                return
-            }
-
-            val coverBmp = contentResolver.openInputStream(c)?.use {
-                BitmapFactory.decodeStream(it)
-            } ?: run {
-                showError("Не удалось открыть обложку")
-                return
-            }
-
-            val bgBmp = bg?.let { uri ->
-                contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it)
-                }
-            }
-
-            val mmr = MediaMetadataRetriever()
-
-            val durationStr: String?
-            val autoTitle: String?
-
-            try {
-                mmr.setDataSource(this, a)
-
-                durationStr = mmr.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_DURATION
+                throw IllegalStateException(
+                    "В LRC-файле не найдены строки с временными метками"
                 )
-
-                autoTitle = mmr.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_TITLE
-                )
-            } finally {
-                mmr.release()
             }
 
-            val durMs = durationStr?.toLongOrNull()
+            val coverBitmap = readBitmap(coverUri)
 
-            if (durMs == null || durMs <= 0L) {
-                showError("Не удалось получить длительность аудио")
-                return
+            val backgroundBitmap = imageUri?.let {
+                readBitmap(it)
             }
 
-            val title = if (titleInput.text.isNullOrBlank()) {
-                autoTitle
+            val durationMs = if (useVideoAudio) {
+                readDuration(videoUri!!)
             } else {
-                titleInput.text.toString()
+                readDuration(audio!!)
             }
 
-            val cfg = RenderConfig.fromInputs(
-                selectedLayout(),
-                selectedDir(),
-                frameCheck.isChecked,
-                progressCheck.isChecked,
-                title,
-                durMs,
-                greenscreenCheck.isChecked
-            )
-
-            val renderer = LyricsRenderer(
-                coverBmp,
-                lines,
-                bgBmp,
-                cfg
-            )
-
-            /*
-             * Создаём отдельный файл фонового изображения.
-             * Теперь это реальный видеослой, а не blank.png.
-             */
-            val backgroundFile = File(
-                cacheDir,
-                "karaokeee_background.png"
-            )
-
-            saveBitmap(
-                renderer.backgroundBitmap,
-                backgroundFile
-            )
-
-            val backgroundItem = MediaItem.Builder()
-                .setUri(Uri.fromFile(backgroundFile))
-                .setMimeType(MimeTypes.IMAGE_PNG)
-                .setImageDurationMs(durMs)
-                .build()
-
-            /*
-             * Координаты стеклянной панели.
-             * Переводим их в нормализованные координаты.
-             */
-            val panel = renderer.glassPanelRect
-
-            val glassEffect = LiquidGlassEffect(
-                panelLeft = panel.left,
-                panelTop = panel.top,
-                panelRight = panel.right,
-                panelBottom = panel.bottom,
-                cornerRadius = 40f,
-                refractionStrength = 23f,
-                chromaticAberration = 1.2f,
-                opacity = 1f
-            )
-
-            val overlay = OverlayEffect(
-                mutableListOf<TextureOverlay>(renderer)
-            )
-
-            /*
-             * Порядок важен:
-             * 1. GPU-шейдер обрабатывает фон.
-             * 2. Поверх него рисуются текст и обложка.
-             */
-            val effects = Effects(
-                emptyList(),
-                listOf<Effect>(
-                    glassEffect,
-                    overlay
+            if (durationMs <= 0L) {
+                throw IllegalStateException(
+                    "Некорректная длительность композиции"
                 )
+            }
+
+            val title = titleInput.text.toString()
+                .takeIf { it.isNotBlank() }
+                ?: if (useVideoAudio) {
+                    readTitle(videoUri!!)
+                } else {
+                    readTitle(audio!!)
+                }
+
+            val config = RenderConfig.fromInputs(
+                layout = selectedLayout(),
+                direction = selectedDirection(),
+                frame = frameCheck.isChecked,
+                progress = progressCheck.isChecked,
+                progressStyle = selectedProgressStyle(),
+                titleText = title,
+                durationMs = durationMs,
+                greenscreen = greenscreenCheck.isChecked,
+                useVideoAudio = useVideoAudio
             )
 
-            val video = EditedMediaItem.Builder(backgroundItem)
-                .setFrameRate(30)
-                .setEffects(effects)
-                .build()
+            val outputFile = File(cacheDir, "karaokeee_output.mp4")
+            if (outputFile.exists()) outputFile.delete()
 
-            val audioItem = EditedMediaItem.Builder(
-                MediaItem.fromUri(a)
+            val fallbackBitmap = when {
+                config.useGreenscreen -> null
+                backgroundBitmap != null -> backgroundBitmap
+                else -> coverBitmap
+            }
+
+            val visualSequence = mutableListOf<EditedMediaItem>()
+
+            if (videoUri != null) {
+                val videoDuration = readDuration(videoUri)
+                val actualVideoDuration = minOf(
+                    videoDuration,
+                    durationMs
+                )
+
+                val videoMediaItem = MediaItem.Builder()
+                    .setUri(videoUri)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setEndPositionMs(actualVideoDuration)
+                            .build()
+                    )
+                    .build()
+
+                val videoRenderer = LyricsRenderer(
+                    coverBitmap,
+                    lines,
+                    fallbackBitmap,
+                    config
+                )
+
+                visualSequence.add(
+                    makeVisualItem(
+                        videoMediaItem,
+                        videoRenderer,
+                        removeAudio = !useVideoAudio
+                    )
+                )
+
+                if (actualVideoDuration < durationMs) {
+                    val remainingDuration =
+                        durationMs - actualVideoDuration
+
+                    val fallbackFile = File(
+                        cacheDir,
+                        "karaokeee_fallback.png"
+                    )
+
+                    val fallbackRenderer = LyricsRenderer(
+                        coverBitmap,
+                        lines,
+                        fallbackBitmap,
+                        config
+                    )
+
+                    saveBitmap(
+                        fallbackRenderer.backgroundBitmap,
+                        fallbackFile
+                    )
+
+                    val fallbackItem = MediaItem.Builder()
+                        .setUri(Uri.fromFile(fallbackFile))
+                        .setMimeType(MimeTypes.IMAGE_PNG)
+                        .setImageDurationMs(remainingDuration)
+                        .build()
+
+                    visualSequence.add(
+                        makeVisualItem(
+                            fallbackItem,
+                            fallbackRenderer,
+                            removeAudio = true
+                        )
+                    )
+                }
+            } else {
+                val renderer = LyricsRenderer(
+                    coverBitmap,
+                    lines,
+                    fallbackBitmap,
+                    config
+                )
+
+                val backgroundFile = File(
+                    cacheDir,
+                    "karaokeee_background.png"
+                )
+
+                saveBitmap(
+                    renderer.backgroundBitmap,
+                    backgroundFile
+                )
+
+                val backgroundItem = MediaItem.Builder()
+                    .setUri(Uri.fromFile(backgroundFile))
+                    .setMimeType(MimeTypes.IMAGE_PNG)
+                    .setImageDurationMs(durationMs)
+                    .build()
+
+                visualSequence.add(
+                    makeVisualItem(
+                        backgroundItem,
+                        renderer,
+                        removeAudio = true
+                    )
+                )
+            }
+
+            val sequences = mutableListOf(
+                EditedMediaItemSequence(visualSequence)
             )
-                .setRemoveVideo(true)
-                .build()
 
-            val composition = Composition.Builder(
-                listOf(
-                    EditedMediaItemSequence(listOf(video)),
+            if (!useVideoAudio) {
+                val audioItem = EditedMediaItem.Builder(
+                    MediaItem.fromUri(audio!!)
+                )
+                    .setRemoveVideo(true)
+                    .build()
+
+                sequences.add(
                     EditedMediaItemSequence(listOf(audioItem))
                 )
-            ).build()
-
-            val outFile = File(cacheDir, "out.mp4")
-
-            if (outFile.exists()) {
-                outFile.delete()
             }
+
+            val composition = Composition.Builder(sequences).build()
 
             val transformer = Transformer.Builder(this)
                 .addListener(object : Transformer.Listener {
@@ -501,12 +677,15 @@ class MainActivity : ComponentActivity() {
                         exportResult: ExportResult
                     ) {
                         try {
-                            save(outFile)
+                            save(outputFile)
                             go.isEnabled = true
                             bar.visibility = View.GONE
                             eta.text = ""
                         } catch (e: Exception) {
-                            showError("Ошибка сохранения видео", e)
+                            showError(
+                                "Ошибка сохранения видео",
+                                e
+                            )
                         }
                     }
 
@@ -516,7 +695,7 @@ class MainActivity : ComponentActivity() {
                         exportException: ExportException
                     ) {
                         showError(
-                            "Ошибка рендера: ${exportException.message ?: "без сообщения"}",
+                            "Ошибка экспорта: ${exportException.message}",
                             exportException
                         )
                     }
@@ -525,7 +704,7 @@ class MainActivity : ComponentActivity() {
 
             transformer.start(
                 composition,
-                outFile.absolutePath
+                outputFile.absolutePath
             )
 
             val progressHolder = ProgressHolder()
@@ -535,7 +714,9 @@ class MainActivity : ComponentActivity() {
                     if (go.isEnabled) return
 
                     try {
-                        val state = transformer.getProgress(progressHolder)
+                        val state = transformer.getProgress(
+                            progressHolder
+                        )
 
                         if (state != Transformer.PROGRESS_STATE_NOT_STARTED) {
                             bar.isIndeterminate = false
@@ -543,7 +724,11 @@ class MainActivity : ComponentActivity() {
                             eta.text = "${progressHolder.progress}%"
                         }
                     } catch (e: Exception) {
-                        Log.e("LrcVideo", "Progress error", e)
+                        Log.e(
+                            "Karaokeee",
+                            "Не удалось получить прогресс",
+                            e
+                        )
                     }
 
                     if (!go.isEnabled) {
@@ -554,7 +739,7 @@ class MainActivity : ComponentActivity() {
 
         } catch (e: Exception) {
             showError(
-                "Ошибка: ${e::class.java.simpleName}: ${e.message ?: "без сообщения"}",
+                "Ошибка подготовки: ${e::class.java.simpleName}: ${e.message}",
                 e
             )
         }
@@ -564,7 +749,7 @@ class MainActivity : ComponentActivity() {
         val values = ContentValues().apply {
             put(
                 MediaStore.Video.Media.DISPLAY_NAME,
-                "lyrics_${System.currentTimeMillis()}.mp4"
+                "karaokeee_${System.currentTimeMillis()}.mp4"
             )
             put(
                 MediaStore.Video.Media.MIME_TYPE,
@@ -580,7 +765,7 @@ class MainActivity : ComponentActivity() {
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
             values
         ) ?: throw IllegalStateException(
-            "Не удалось создать файл видео в MediaStore"
+            "Не удалось создать файл в Movies/Karaokeee"
         )
 
         contentResolver.openOutputStream(uri)?.use { output ->
@@ -588,9 +773,9 @@ class MainActivity : ComponentActivity() {
                 input.copyTo(output)
             }
         } ?: throw IllegalStateException(
-            "Не удалось открыть файл для записи"
+            "Не удалось записать экспортированное видео"
         )
 
-        status.text = "Готово! Видео в Movies/Karaokeee"
+        status.text = "Готово! Видео сохранено в Movies/Karaokeee"
     }
 }
