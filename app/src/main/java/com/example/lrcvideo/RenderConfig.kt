@@ -1,3 +1,4 @@
+
 package com.example.lrcvideo
 
 enum class LayoutPreset {
@@ -6,7 +7,16 @@ enum class LayoutPreset {
     SPLIT
 }
 
-enum class TextDirection { BOTTOM, TOP }
+enum class TextDirection {
+    BOTTOM,
+    TOP
+}
+
+enum class ProgressStyle {
+    THUMBNAILS,
+    WAVE,
+    MUSIC
+}
 
 data class RenderConfig(
     val width: Int,
@@ -15,10 +25,13 @@ data class RenderConfig(
     val textDirection: TextDirection,
     val showFrame: Boolean,
     val showProgressBar: Boolean,
+    val progressStyle: ProgressStyle,
     val showTitle: Boolean,
     val useGreenscreen: Boolean,
     val title: String?,
-    val durationMs: Long
+    val durationMs: Long,
+    val useVideoAudio: Boolean = false,
+    val audioLevels: FloatArray = FloatArray(0)
 ) {
     companion object {
         fun fromInputs(
@@ -26,16 +39,33 @@ data class RenderConfig(
             direction: TextDirection,
             frame: Boolean,
             progress: Boolean,
+            progressStyle: ProgressStyle,
             titleText: String?,
             durationMs: Long,
-            greenscreen: Boolean
+            greenscreen: Boolean,
+            useVideoAudio: Boolean = false,
+            audioLevels: FloatArray = FloatArray(0)
         ): RenderConfig {
             val (w, h) = when (layout) {
                 LayoutPreset.VERTICAL -> 720 to 1280
                 else -> 1280 to 720
             }
-            return RenderConfig(w, h, layout, direction, frame, progress,
-                titleText != null && titleText.isNotBlank(), greenscreen, titleText, durationMs)
+
+            return RenderConfig(
+                width = w,
+                height = h,
+                layout = layout,
+                textDirection = direction,
+                showFrame = frame,
+                showProgressBar = progress,
+                progressStyle = progressStyle,
+                showTitle = !titleText.isNullOrBlank(),
+                useGreenscreen = greenscreen,
+                title = titleText,
+                durationMs = durationMs,
+                useVideoAudio = useVideoAudio,
+                audioLevels = audioLevels
+            )
         }
     }
 }
