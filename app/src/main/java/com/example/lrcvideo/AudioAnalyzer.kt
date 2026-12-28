@@ -1,11 +1,10 @@
-
 package com.example.lrcvideo
 
 import android.content.Context
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import kotlin.math.abs
 import kotlin.math.sqrt
 
 object AudioAnalyzer {
@@ -13,10 +12,16 @@ object AudioAnalyzer {
     fun analyze(
         context: Context,
         uri: Uri,
-        buckets: Int = 600
+        durationMs: Long,
+        bins: Int = 160
     ): FloatArray {
+        require(bins > 0)
+
+        val result = FloatArray(bins)
+        val counts = IntArray(bins)
+
         val extractor = MediaExtractor()
-        val samples = ArrayList<Float>()
+        var decoder: MediaCodec? = null
 
         try {
             extractor.setDataSource(
@@ -37,75 +42,176 @@ object AudioAnalyzer {
                 }
             }
 
-            if (audioTrack < 0) {
-                return FloatArray(buckets)
+            if (audioTrack == -1) {
+                throw IllegalStateException(
+                    "В выбранном файле не найдена аудиодорожка"
+                )
             }
 
             extractor.selectTrack(audioTrack)
 
-            val buffer = java.nio.ByteBuffer.allocate(1024 * 1024)
+            val inputFormat = extractor.getTrackFormat(audioTrack)
+            val mime = inputFormat.getString(MediaFormat.KEY_MIME)
+                ?: throw IllegalStateException("Неизвестный аудиоформат")
 
-            while (true) {
-                buffer.clear()
+            decoder = MediaCodec.createDecoderByType(mime)
+            decoder.configure(inputFormat, null, null, 0)
+            decoder.start()
 
-                val size = extractor.readSampleData(buffer, 0)
-                if (size <= 0) break
+            val info = MediaCodec.BufferInfo()
 
-                val data = ByteArray(size)
-                buffer.position(0)
-                buffer.get(data)
+            var inputEnded = false
+            var outputEnded = false
 
-                var sum = 0.0
-                var count = 0
+            while (!outputEnded) {
 
-                var i = 0
-                while (i + 1 < data.size) {
-                    val sample = (
-                        (data[i + 1].toInt() shl 8) or
-                            (data[i].toInt() and 0xff)
-                        ).toShort()
+                if (!inputEnded) {
+                    val inputIndex = decoder.dequeueInputBuffer(10_000)
 
-                    sum += sample.toDouble() * sample.toDouble()
-                    count++
+                    if (inputIndex >= 0) {
+                        val inputBuffer =
+                            decoder.getInputBuffer(inputIndex)
+                                ?: throw IllegalStateException(
+                                    "Не удалось получить входной буфер декодера"
+                                )
 
-                    i += 2
+                        val sampleSize = extractor.readSampleData(
+                            inputBuffer,
+                            0
+                        )
+
+                        if (sampleSize < 0) {
+                            decoder.queueInputBuffer(
+                                inputIndex,
+                                0,
+                                0,
+                                0L,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                            )
+                            inputEnded = true
+                        } else {
+                            decoder.queueInputBuffer(
+                                inputIndex,
+                                0,
+                                sampleSize,
+                                extractor.sampleTime,
+                                0
+                            )
+                            extractor.advance()
+                        }
+                    }
                 }
 
-                if (count > 0) {
-                    samples.add(
-                        sqrt(sum / count).toFloat() / 32768f
-                    )
-                }
+                val outputIndex = decoder.dequeueOutputBuffer(
+                    info,
+                    10_000
+                )
 
-                extractor.advance()
+                when {
+                    outputIndex >= 0 -> {
+                        if (info.size > 0) {
+                            val outputBuffer =
+                                decoder.getOutputBuffer(outputIndex)
+
+                            if (outputBuffer != null) {
+                                outputBuffer.position(info.offset)
+                                outputBuffer.limit(
+                                    info.offset + info.size
+                                )
+
+                                val presentationTimeMs =
+                                    info.presentationTimeUs / 1000L
+
+                                val bin = (
+                                    presentationTimeMs.toDouble() /
+                                        durationMs.toDouble() * bins
+                                    ).toInt().coerceIn(0, bins - 1)
+
+                                val amplitude = calculateRms(
+                                    outputBuffer.slice()
+                                )
+
+                                result[bin] += amplitude
+                                counts[bin]++
+                            }
+                        }
+
+                        if (
+                            info.flags and
+                            MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        ) {
+                            outputEnded = true
+                        }
+
+                        decoder.releaseOutputBuffer(
+                            outputIndex,
+                            false
+                        )
+                    }
+
+                    outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        // Декодер может изменить формат PCM.
+                        // Анализ выполняется по 16-битным PCM-сэмплам.
+                    }
+                }
             }
-        } catch (_: Exception) {
-            return FloatArray(buckets)
+
+            for (i in result.indices) {
+                result[i] = if (counts[i] > 0) {
+                    (result[i] / counts[i]).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            }
+
+            return smooth(result)
+
         } finally {
+            try {
+                decoder?.stop()
+            } catch (_: Exception) {
+            }
+
+            try {
+                decoder?.release()
+            } catch (_: Exception) {
+            }
+
             extractor.release()
         }
+    }
 
-        if (samples.isEmpty()) return FloatArray(buckets)
+    private fun calculateRms(buffer: java.nio.ByteBuffer): Float {
+        val samples = buffer.remaining() / 2
 
-        val result = FloatArray(buckets)
+        if (samples <= 0) return 0f
 
-        for (i in result.indices) {
-            val start = i * samples.size / buckets
-            val end = ((i + 1) * samples.size / buckets)
-                .coerceAtMost(samples.size)
+        var sum = 0.0
+        var count = 0
 
-            if (end <= start) continue
+        while (buffer.remaining() >= 2) {
+            val sample = buffer.short.toInt()
+            val normalized = sample / 32768.0
 
-            var sum = 0f
-
-            for (j in start until end) {
-                sum += samples[j]
-            }
-
-            result[i] = (sum / (end - start))
-                .coerceIn(0f, 1f)
+            sum += normalized * normalized
+            count++
         }
 
-        return result
+        if (count == 0) return 0f
+
+        return sqrt(sum / count).toFloat().coerceIn(0f, 1f)
+    }
+
+    private fun smooth(input: FloatArray): FloatArray {
+        if (input.size < 3) return input
+
+        return FloatArray(input.size) { i ->
+            val previous = input[(i - 1).coerceAtLeast(0)]
+            val current = input[i]
+            val next = input[(i + 1).coerceAtMost(input.lastIndex)]
+
+            (previous * 0.2f + current * 0.6f + next * 0.2f)
+                .coerceIn(0f, 1f)
+        }
     }
 }
