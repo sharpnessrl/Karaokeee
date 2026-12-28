@@ -303,6 +303,24 @@ class MainActivity : ComponentActivity() {
             ?: TextDirection.BOTTOM
     }
 
+    private fun saveBitmap(
+        bitmap: Bitmap,
+        file: File
+    ) {
+        file.outputStream().use { output ->
+            if (!bitmap.compress(
+                    Bitmap.CompressFormat.PNG,
+                    100,
+                    output
+                )
+            ) {
+                throw IllegalStateException(
+                    "Не удалось записать изображение фона"
+                )
+            }
+        }
+    }
+
     private fun render() {
         val a = audio
         val l = lrc
@@ -390,62 +408,68 @@ class MainActivity : ComponentActivity() {
                 greenscreenCheck.isChecked
             )
 
-            val overlay = OverlayEffect(
-                mutableListOf<TextureOverlay>(
-                    LyricsRenderer(
-                        coverBmp,
-                        lines,
-                        bgBmp,
-                        cfg
-                    )
-                )
+            val renderer = LyricsRenderer(
+                coverBmp,
+                lines,
+                bgBmp,
+                cfg
             )
 
-            val effects = Effects(
-                emptyList(),
-                listOf<Effect>(overlay)
+            /*
+             * Создаём отдельный файл фонового изображения.
+             * Теперь это реальный видеослой, а не blank.png.
+             */
+            val backgroundFile = File(
+                cacheDir,
+                "karaokeee_background.png"
             )
 
-            // Создание фонового изображения
-            val blankFile = File(cacheDir, "blank.png")
-
-            val blankBmp = Bitmap.createBitmap(
-                cfg.width,
-                cfg.height,
-                Bitmap.Config.ARGB_8888
+            saveBitmap(
+                renderer.backgroundBitmap,
+                backgroundFile
             )
 
-            blankBmp.eraseColor(
-                if (cfg.useGreenscreen) {
-                    Color.rgb(0, 255, 0)
-                } else {
-                    Color.BLACK
-                }
-            )
-
-            blankFile.outputStream().use { output ->
-                if (!blankBmp.compress(
-                        Bitmap.CompressFormat.PNG,
-                        100,
-                        output
-                    )
-                ) {
-                    throw IllegalStateException(
-                        "Не удалось создать blank.png"
-                    )
-                }
-            }
-
-            blankBmp.recycle()
-
-            // Media3: явно задаём URI, MIME и длительность изображения
-            val blankMediaItem = MediaItem.Builder()
-                .setUri(Uri.fromFile(blankFile))
+            val backgroundItem = MediaItem.Builder()
+                .setUri(Uri.fromFile(backgroundFile))
                 .setMimeType(MimeTypes.IMAGE_PNG)
                 .setImageDurationMs(durMs)
                 .build()
 
-            val video = EditedMediaItem.Builder(blankMediaItem)
+            /*
+             * Координаты стеклянной панели.
+             * Переводим их в нормализованные координаты.
+             */
+            val panel = renderer.glassPanelRect
+
+            val glassEffect = LiquidGlassEffect(
+                panelLeft = panel.left,
+                panelTop = panel.top,
+                panelRight = panel.right,
+                panelBottom = panel.bottom,
+                cornerRadius = 40f,
+                refractionStrength = 23f,
+                chromaticAberration = 1.2f,
+                opacity = 1f
+            )
+
+            val overlay = OverlayEffect(
+                mutableListOf<TextureOverlay>(renderer)
+            )
+
+            /*
+             * Порядок важен:
+             * 1. GPU-шейдер обрабатывает фон.
+             * 2. Поверх него рисуются текст и обложка.
+             */
+            val effects = Effects(
+                emptyList(),
+                listOf<Effect>(
+                    glassEffect,
+                    overlay
+                )
+            )
+
+            val video = EditedMediaItem.Builder(backgroundItem)
                 .setFrameRate(30)
                 .setEffects(effects)
                 .build()
@@ -548,7 +572,7 @@ class MainActivity : ComponentActivity() {
             )
             put(
                 MediaStore.Video.Media.RELATIVE_PATH,
-                "Movies/LrcVideo"
+                "Movies/Karaokeee"
             )
         }
 
@@ -567,6 +591,6 @@ class MainActivity : ComponentActivity() {
             "Не удалось открыть файл для записи"
         )
 
-        status.text = "Готово! Видео в Movies/LrcVideo"
+        status.text = "Готово! Видео в Movies/Karaokeee"
     }
 }
