@@ -45,11 +45,20 @@ class LyricsRenderer(
 
     private val coverBmp: Bitmap
     private val bg: Bitmap
-    private lateinit var glassBg: Bitmap
 
-    private val glassEdge = 9.5f
-    private val glassDepth = 23f
-    private val glassBlur = 0f
+    /**
+     * Фон для основного видеослоя Media3.
+     * Он не рисуется внутри BitmapOverlay.
+     */
+    val backgroundBitmap: Bitmap
+        get() = bg
+
+    /**
+     * Координаты стеклянной панели.
+     * Используются LiquidGlassEffect.
+     */
+    val glassPanelRect: RectF
+        get() = RectF(panelRect)
 
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = if (cfg.layout == LayoutPreset.VERTICAL) 52f else 44f
@@ -88,7 +97,9 @@ class LyricsRenderer(
         bg = when {
             cfg.useGreenscreen -> {
                 Bitmap.createBitmap(
-                    W, H, Bitmap.Config.ARGB_8888
+                    W,
+                    H,
+                    Bitmap.Config.ARGB_8888
                 ).also {
                     Canvas(it).drawColor(Color.rgb(0, 255, 0))
                 }
@@ -104,11 +115,17 @@ class LyricsRenderer(
 
             else -> {
                 val small = Bitmap.createScaledBitmap(
-                    sq, 24, 24, true
+                    sq,
+                    24,
+                    24,
+                    true
                 )
 
                 Bitmap.createScaledBitmap(
-                    small, W, H, true
+                    small,
+                    W,
+                    H,
+                    true
                 ).also {
                     Canvas(it).drawColor(
                         Color.argb(120, 0, 0, 0)
@@ -145,154 +162,15 @@ class LyricsRenderer(
 
         layouts = lines.map {
             StaticLayout.Builder.obtain(
-                it.text, 0, it.text.length, tp, panelWidth
+                it.text,
+                0,
+                it.text.length,
+                tp,
+                panelWidth
             )
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .build()
         }
-
-        // Рефракция рассчитывается один раз.
-        glassBg = createRefractedBackground(bg)
-    }
-
-    private fun createRefractedBackground(source: Bitmap): Bitmap {
-        if (glassBlur != 0f) {
-            // Blur intentionally disabled.
-        }
-
-        val width = source.width
-        val height = source.height
-
-        val src = IntArray(width * height)
-        source.getPixels(
-            src, 0, width, 0, 0, width, height
-        )
-
-        val out = src.copyOf()
-
-        val radius = 40f
-
-        val cx = (panelRect.left + panelRect.right) / 2f
-        val cy = (panelRect.top + panelRect.bottom) / 2f
-
-        val halfW = (panelRect.right - panelRect.left) / 2f
-        val halfH = (panelRect.bottom - panelRect.top) / 2f
-
-        val left = panelRect.left.toInt().coerceIn(0, width)
-        val right = ceil(panelRect.right).toInt().coerceIn(0, width)
-        val top = panelRect.top.toInt().coerceIn(0, height)
-        val bottom = ceil(panelRect.bottom).toInt().coerceIn(0, height)
-
-        for (y in top until bottom) {
-            for (x in left until right) {
-
-                val dx = x + 0.5f - cx
-                val dy = y + 0.5f - cy
-
-                val qx = abs(dx) - (halfW - radius)
-                val qy = abs(dy) - (halfH - radius)
-
-                val ox = max(qx, 0f)
-                val oy = max(qy, 0f)
-
-                val outside = hypot(
-                    ox.toDouble(), oy.toDouble()
-                ).toFloat()
-
-                val signedDistance =
-                    outside + min(max(qx, qy), 0f) - radius
-
-                if (signedDistance > 0f) continue
-
-                val distanceToEdge = -signedDistance
-
-                if (distanceToEdge >= glassEdge) continue
-
-                var nx: Float
-                var ny: Float
-
-                if (qx > 0f || qy > 0f) {
-                    nx = sign(dx) * ox
-                    ny = sign(dy) * oy
-
-                    val length = hypot(
-                        nx.toDouble(), ny.toDouble()
-                    ).toFloat().coerceAtLeast(0.001f)
-
-                    nx /= length
-                    ny /= length
-
-                } else if (qx > qy) {
-                    nx = sign(dx)
-                    ny = 0f
-
-                } else {
-                    nx = 0f
-                    ny = sign(dy)
-                }
-
-                val strength = (
-                    1f - distanceToEdge / glassEdge
-                ).coerceIn(0f, 1f)
-
-                val displacement =
-                    glassDepth * strength * strength
-
-                val sampleX = (
-                    x - nx * displacement
-                ).coerceIn(0f, (width - 1).toFloat())
-
-                val sampleY = (
-                    y - ny * displacement
-                ).coerceIn(0f, (height - 1).toFloat())
-
-                out[y * width + x] = sampleBilinear(
-                    src, width, height, sampleX, sampleY
-                )
-            }
-        }
-
-        return Bitmap.createBitmap(
-            out, width, height, Bitmap.Config.ARGB_8888
-        )
-    }
-
-    private fun sampleBilinear(
-        pixels: IntArray,
-        width: Int,
-        height: Int,
-        x: Float,
-        y: Float
-    ): Int {
-
-        val x0 = x.toInt().coerceIn(0, width - 1)
-        val y0 = y.toInt().coerceIn(0, height - 1)
-
-        val x1 = (x0 + 1).coerceAtMost(width - 1)
-        val y1 = (y0 + 1).coerceAtMost(height - 1)
-
-        val fx = x - x0
-        val fy = y - y0
-
-        fun channel(shift: Int): Int {
-            val c00 = (pixels[y0 * width + x0] ushr shift) and 255
-            val c10 = (pixels[y0 * width + x1] ushr shift) and 255
-            val c01 = (pixels[y1 * width + x0] ushr shift) and 255
-            val c11 = (pixels[y1 * width + x1] ushr shift) and 255
-
-            val top = c00 + (c10 - c00) * fx
-            val bottom = c01 + (c11 - c01) * fx
-
-            return (top + (bottom - top) * fy)
-                .toInt().coerceIn(0, 255)
-        }
-
-        return Color.argb(
-            channel(24),
-            channel(16),
-            channel(8),
-            channel(0)
-        )
     }
 
     private fun cropToFill(
@@ -316,7 +194,12 @@ class LyricsRenderer(
             sh
         )
 
-        return Bitmap.createScaledBitmap(crop, w, h, true)
+        return Bitmap.createScaledBitmap(
+            crop,
+            w,
+            h,
+            true
+        )
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap =
@@ -338,24 +221,30 @@ class LyricsRenderer(
         totalSec: Double
     ): Bitmap {
 
+        // Прозрачный кадр: фон находится на отдельном видеослое.
         val bmp = Bitmap.createBitmap(
-            W, H, Bitmap.Config.ARGB_8888
+            W,
+            H,
+            Bitmap.Config.ARGB_8888
         )
 
         val c = Canvas(bmp)
 
-        c.drawBitmap(bg, 0f, 0f, null)
-
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
             setShadowLayer(
-                40f, 0f, 16f,
+                40f,
+                0f,
+                16f,
                 Color.argb(160, 0, 0, 0)
             )
         }
 
         c.drawRoundRect(
-            coverRect, 48f, 48f, shadow
+            coverRect,
+            48f,
+            48f,
+            shadow
         )
 
         c.save()
@@ -447,16 +336,14 @@ class LyricsRenderer(
         c.save()
         c.clipPath(rr)
 
-        // Прозрачное стекло с линзовой рефракцией.
-        c.drawBitmap(glassBg, 0f, 0f, null)
-
-        // Минимальная прозрачная заливка.
+        // Только лёгкая прозрачная заливка.
+        // Рефракцию фона выполняет LiquidGlassEffect на GPU.
         c.drawRoundRect(
             panelRect,
             40f,
             40f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(14, 255, 255, 255)
+                color = Color.argb(10, 255, 255, 255)
             }
         )
 
@@ -465,7 +352,9 @@ class LyricsRenderer(
         for (i in lines.indices) {
             if (lines[i].t <= t) {
                 active = i
-            } else break
+            } else {
+                break
+            }
         }
 
         if (active >= 0) {
@@ -550,27 +439,6 @@ class LyricsRenderer(
         }
 
         c.restore()
-
-        // Светлая кромка стекла.
-        c.drawRoundRect(
-            panelRect,
-            40f,
-            40f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3f
-
-                shader = LinearGradient(
-                    panelRect.left,
-                    panelRect.top,
-                    panelRect.right,
-                    panelRect.bottom,
-                    Color.argb(145, 255, 255, 255),
-                    Color.argb(35, 255, 255, 255),
-                    Shader.TileMode.CLAMP
-                )
-            }
-        )
 
         return bmp
     }
