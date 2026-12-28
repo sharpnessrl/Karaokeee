@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
     ) {
         lastErrorText = buildString {
             appendLine(message)
+
             if (throwable != null) {
                 appendLine()
                 append(Log.getStackTraceString(throwable))
@@ -176,6 +177,7 @@ class MainActivity : ComponentActivity() {
             text = "Брать музыку из видеофона"
             setPadding(0, 12, 0, 0)
         }
+
         root.addView(videoAudioCheck)
 
         root.addView(View(this).apply {
@@ -185,6 +187,7 @@ class MainActivity : ComponentActivity() {
             ).apply {
                 setMargins(0, 20, 0, 12)
             }
+
             setBackgroundColor(Color.LTGRAY)
         })
 
@@ -199,11 +202,13 @@ class MainActivity : ComponentActivity() {
             "9:16" to LayoutPreset.VERTICAL,
             "Сплит" to LayoutPreset.SPLIT
         ).forEach { (name, preset) ->
-            layoutGroup.addView(RadioButton(this).apply {
-                text = name
-                tag = preset
-                setPadding(0, 8, 16, 8)
-            })
+            layoutGroup.addView(
+                RadioButton(this).apply {
+                    text = name
+                    tag = preset
+                    setPadding(0, 8, 16, 8)
+                }
+            )
         }
 
         (layoutGroup.getChildAt(0) as RadioButton).isChecked = true
@@ -219,11 +224,13 @@ class MainActivity : ComponentActivity() {
             "Снизу вверх" to TextDirection.BOTTOM,
             "Сверху вниз" to TextDirection.TOP
         ).forEach { (name, direction) ->
-            dirGroup.addView(RadioButton(this).apply {
-                text = name
-                tag = direction
-                setPadding(0, 8, 16, 8)
-            })
+            dirGroup.addView(
+                RadioButton(this).apply {
+                    text = name
+                    tag = direction
+                    setPadding(0, 8, 16, 8)
+                }
+            )
         }
 
         (dirGroup.getChildAt(0) as RadioButton).isChecked = true
@@ -235,6 +242,7 @@ class MainActivity : ComponentActivity() {
             text = "Показывать прогресс-бар"
             isChecked = true
         }
+
         root.addView(progressCheck)
 
         progressStyleGroup = RadioGroup(this).apply {
@@ -246,11 +254,13 @@ class MainActivity : ComponentActivity() {
             "Волнообразная полоса" to ProgressStyle.WAVE,
             "Музыкальная анимация" to ProgressStyle.MUSIC
         ).forEach { (name, style) ->
-            progressStyleGroup.addView(RadioButton(this).apply {
-                text = name
-                tag = style
-                setPadding(0, 6, 0, 6)
-            })
+            progressStyleGroup.addView(
+                RadioButton(this).apply {
+                    text = name
+                    tag = style
+                    setPadding(0, 6, 0, 6)
+                }
+            )
         }
 
         (progressStyleGroup.getChildAt(0) as RadioButton).isChecked = true
@@ -279,11 +289,14 @@ class MainActivity : ComponentActivity() {
         titleInput = EditText(this).apply {
             hint = "Пусто — взять из аудиофайла"
         }
+
         root.addView(titleInput)
 
         go = Button(this).apply {
             text = "Создать видео"
-            setOnClickListener { render() }
+            setOnClickListener {
+                render()
+            }
         }
 
         status = TextView(this).apply {
@@ -340,7 +353,10 @@ class MainActivity : ComponentActivity() {
 
     private fun selectedLayout(): LayoutPreset {
         val id = layoutGroup.checkedRadioButtonId
-        if (id == -1) return LayoutPreset.HORIZONTAL
+
+        if (id == -1) {
+            return LayoutPreset.HORIZONTAL
+        }
 
         return layoutGroup.findViewById<RadioButton>(id)
             ?.tag as? LayoutPreset
@@ -349,7 +365,10 @@ class MainActivity : ComponentActivity() {
 
     private fun selectedDirection(): TextDirection {
         val id = dirGroup.checkedRadioButtonId
-        if (id == -1) return TextDirection.BOTTOM
+
+        if (id == -1) {
+            return TextDirection.BOTTOM
+        }
 
         return dirGroup.findViewById<RadioButton>(id)
             ?.tag as? TextDirection
@@ -358,7 +377,10 @@ class MainActivity : ComponentActivity() {
 
     private fun selectedProgressStyle(): ProgressStyle {
         val id = progressStyleGroup.checkedRadioButtonId
-        if (id == -1) return ProgressStyle.THUMBNAILS
+
+        if (id == -1) {
+            return ProgressStyle.THUMBNAILS
+        }
 
         return progressStyleGroup.findViewById<RadioButton>(id)
             ?.tag as? ProgressStyle
@@ -375,7 +397,7 @@ class MainActivity : ComponentActivity() {
                 MediaMetadataRetriever.METADATA_KEY_DURATION
             )?.toLongOrNull()
                 ?: throw IllegalStateException(
-                    "Не удалось определить длительность файла: $uri"
+                    "Не удалось определить длительность файла"
                 )
         } finally {
             retriever.release()
@@ -387,6 +409,7 @@ class MainActivity : ComponentActivity() {
 
         return try {
             retriever.setDataSource(this, uri)
+
             retriever.extractMetadata(
                 MediaMetadataRetriever.METADATA_KEY_TITLE
             )
@@ -419,6 +442,54 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun extractProgressThumbnails(
+        uri: Uri,
+        count: Int = 12
+    ): List<Bitmap> {
+        val retriever = MediaMetadataRetriever()
+        val result = mutableListOf<Bitmap>()
+
+        try {
+            retriever.setDataSource(this, uri)
+
+            val durationMs = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull() ?: return emptyList()
+
+            if (durationMs <= 0L) {
+                return emptyList()
+            }
+
+            for (i in 0 until count) {
+                val timeMs = (
+                    durationMs * i.toDouble() / count
+                ).toLong()
+
+                val frame = retriever.getFrameAtTime(
+                    timeMs * 1000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                ) ?: continue
+
+                val thumbnail = Bitmap.createScaledBitmap(
+                    frame,
+                    128,
+                    72,
+                    true
+                )
+
+                if (thumbnail !== frame) {
+                    frame.recycle()
+                }
+
+                result.add(thumbnail)
+            }
+        } finally {
+            retriever.release()
+        }
+
+        return result
     }
 
     private fun makeVisualItem(
@@ -481,6 +552,12 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        if (videoUri == null && imageUri == null &&
+            !greenscreenCheck.isChecked
+        ) {
+            // При отсутствии фона используется обложка.
+        }
+
         go.isEnabled = false
         copyErrorButton.visibility = View.GONE
         lastErrorText = ""
@@ -491,11 +568,13 @@ class MainActivity : ComponentActivity() {
         eta.text = ""
 
         try {
-            val lines = contentResolver.openInputStream(lyricUri)?.use {
-                parseLrc(it.bufferedReader().readText())
-            } ?: throw IllegalStateException(
-                "Не удалось прочитать LRC-файл"
-            )
+            val lines = contentResolver
+                .openInputStream(lyricUri)
+                ?.use {
+                    parseLrc(it.bufferedReader().readText())
+                } ?: throw IllegalStateException(
+                    "Не удалось прочитать LRC-файл"
+                )
 
             if (lines.isEmpty()) {
                 throw IllegalStateException(
@@ -509,11 +588,13 @@ class MainActivity : ComponentActivity() {
                 readBitmap(it)
             }
 
-            val durationMs = if (useVideoAudio) {
-                readDuration(videoUri!!)
+            val audioSource = if (useVideoAudio) {
+                videoUri!!
             } else {
-                readDuration(audio!!)
+                audio!!
             }
+
+            val durationMs = readDuration(audioSource)
 
             if (durationMs <= 0L) {
                 throw IllegalStateException(
@@ -523,26 +604,64 @@ class MainActivity : ComponentActivity() {
 
             val title = titleInput.text.toString()
                 .takeIf { it.isNotBlank() }
-                ?: if (useVideoAudio) {
-                    readTitle(videoUri!!)
-                } else {
-                    readTitle(audio!!)
-                }
+                ?: readTitle(audioSource)
+
+            val progressStyle = selectedProgressStyle()
+
+            status.text = when (progressStyle) {
+                ProgressStyle.MUSIC -> "Анализ аудио…"
+                ProgressStyle.THUMBNAILS -> "Подготовка миниатюр…"
+                ProgressStyle.WAVE -> "Подготовка визуализации…"
+            }
+
+            val audioLevels = if (
+                progressCheck.isChecked &&
+                progressStyle == ProgressStyle.MUSIC
+            ) {
+                AudioAnalyzer.analyze(
+                    context = this,
+                    uri = audioSource,
+                    durationMs = durationMs,
+                    bins = 160
+                )
+            } else {
+                FloatArray(0)
+            }
+
+            val thumbnails = if (
+                videoUri != null &&
+                progressCheck.isChecked &&
+                progressStyle == ProgressStyle.THUMBNAILS
+            ) {
+                extractProgressThumbnails(
+                    videoUri,
+                    12
+                )
+            } else {
+                emptyList()
+            }
 
             val config = RenderConfig.fromInputs(
                 layout = selectedLayout(),
                 direction = selectedDirection(),
                 frame = frameCheck.isChecked,
                 progress = progressCheck.isChecked,
-                progressStyle = selectedProgressStyle(),
+                progressStyle = progressStyle,
                 titleText = title,
                 durationMs = durationMs,
                 greenscreen = greenscreenCheck.isChecked,
-                useVideoAudio = useVideoAudio
+                useVideoAudio = useVideoAudio,
+                audioLevels = audioLevels
             )
 
-            val outputFile = File(cacheDir, "karaokeee_output.mp4")
-            if (outputFile.exists()) outputFile.delete()
+            val outputFile = File(
+                cacheDir,
+                "karaokeee_output.mp4"
+            )
+
+            if (outputFile.exists()) {
+                outputFile.delete()
+            }
 
             val fallbackBitmap = when {
                 config.useGreenscreen -> null
@@ -554,6 +673,7 @@ class MainActivity : ComponentActivity() {
 
             if (videoUri != null) {
                 val videoDuration = readDuration(videoUri)
+
                 val actualVideoDuration = minOf(
                     videoDuration,
                     durationMs
@@ -569,10 +689,11 @@ class MainActivity : ComponentActivity() {
                     .build()
 
                 val videoRenderer = LyricsRenderer(
-                    coverBitmap,
-                    lines,
-                    fallbackBitmap,
-                    config
+                    cover = coverBitmap,
+                    lines = lines,
+                    background = fallbackBitmap,
+                    cfg = config,
+                    progressThumbnails = thumbnails
                 )
 
                 visualSequence.add(
@@ -593,10 +714,11 @@ class MainActivity : ComponentActivity() {
                     )
 
                     val fallbackRenderer = LyricsRenderer(
-                        coverBitmap,
-                        lines,
-                        fallbackBitmap,
-                        config
+                        cover = coverBitmap,
+                        lines = lines,
+                        background = fallbackBitmap,
+                        cfg = config,
+                        progressThumbnails = thumbnails
                     )
 
                     saveBitmap(
@@ -620,10 +742,10 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 val renderer = LyricsRenderer(
-                    coverBitmap,
-                    lines,
-                    fallbackBitmap,
-                    config
+                    cover = coverBitmap,
+                    lines = lines,
+                    background = fallbackBitmap,
+                    cfg = config
                 )
 
                 val backgroundFile = File(
@@ -663,43 +785,53 @@ class MainActivity : ComponentActivity() {
                     .build()
 
                 sequences.add(
-                    EditedMediaItemSequence(listOf(audioItem))
+                    EditedMediaItemSequence(
+                        listOf(audioItem)
+                    )
                 )
             }
 
-            val composition = Composition.Builder(sequences).build()
+            val composition = Composition.Builder(
+                sequences
+            ).build()
+
+            status.text = "Рендеринг видео…"
 
             val transformer = Transformer.Builder(this)
-                .addListener(object : Transformer.Listener {
+                .addListener(
+                    object : Transformer.Listener {
 
-                    override fun onCompleted(
-                        composition: Composition,
-                        exportResult: ExportResult
-                    ) {
-                        try {
-                            save(outputFile)
-                            go.isEnabled = true
-                            bar.visibility = View.GONE
-                            eta.text = ""
-                        } catch (e: Exception) {
+                        override fun onCompleted(
+                            composition: Composition,
+                            exportResult: ExportResult
+                        ) {
+                            try {
+                                save(outputFile)
+
+                                go.isEnabled = true
+                                bar.visibility = View.GONE
+                                eta.text = ""
+
+                            } catch (e: Exception) {
+                                showError(
+                                    "Ошибка сохранения видео",
+                                    e
+                                )
+                            }
+                        }
+
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException
+                        ) {
                             showError(
-                                "Ошибка сохранения видео",
-                                e
+                                "Ошибка экспорта: ${exportException.message}",
+                                exportException
                             )
                         }
                     }
-
-                    override fun onError(
-                        composition: Composition,
-                        exportResult: ExportResult,
-                        exportException: ExportException
-                    ) {
-                        showError(
-                            "Ошибка экспорта: ${exportException.message}",
-                            exportException
-                        )
-                    }
-                })
+                )
                 .build()
 
             transformer.start(
@@ -709,37 +841,44 @@ class MainActivity : ComponentActivity() {
 
             val progressHolder = ProgressHolder()
 
-            ui.post(object : Runnable {
-                override fun run() {
-                    if (go.isEnabled) return
+            ui.post(
+                object : Runnable {
+                    override fun run() {
+                        if (go.isEnabled) return
 
-                    try {
-                        val state = transformer.getProgress(
-                            progressHolder
-                        )
+                        try {
+                            val state = transformer.getProgress(
+                                progressHolder
+                            )
 
-                        if (state != Transformer.PROGRESS_STATE_NOT_STARTED) {
-                            bar.isIndeterminate = false
-                            bar.progress = progressHolder.progress
-                            eta.text = "${progressHolder.progress}%"
+                            if (
+                                state !=
+                                Transformer.PROGRESS_STATE_NOT_STARTED
+                            ) {
+                                bar.isIndeterminate = false
+                                bar.progress = progressHolder.progress
+                                eta.text = "${progressHolder.progress}%"
+                            }
+                        } catch (e: Exception) {
+                            Log.e(
+                                "Karaokeee",
+                                "Не удалось получить прогресс",
+                                e
+                            )
                         }
-                    } catch (e: Exception) {
-                        Log.e(
-                            "Karaokeee",
-                            "Не удалось получить прогресс",
-                            e
-                        )
-                    }
 
-                    if (!go.isEnabled) {
-                        ui.postDelayed(this, 500)
+                        if (!go.isEnabled) {
+                            ui.postDelayed(this, 500)
+                        }
                     }
                 }
-            })
+            )
 
         } catch (e: Exception) {
             showError(
-                "Ошибка подготовки: ${e::class.java.simpleName}: ${e.message}",
+                "Ошибка подготовки: " +
+                    "${e::class.java.simpleName}: " +
+                    "${e.message ?: "без сообщения"}",
                 e
             )
         }
@@ -751,10 +890,12 @@ class MainActivity : ComponentActivity() {
                 MediaStore.Video.Media.DISPLAY_NAME,
                 "karaokeee_${System.currentTimeMillis()}.mp4"
             )
+
             put(
                 MediaStore.Video.Media.MIME_TYPE,
                 "video/mp4"
             )
+
             put(
                 MediaStore.Video.Media.RELATIVE_PATH,
                 "Movies/Karaokeee"
