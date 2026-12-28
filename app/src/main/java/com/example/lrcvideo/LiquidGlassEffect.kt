@@ -15,52 +15,29 @@ import java.io.IOException
 
 @UnstableApi
 class LiquidGlassEffect(
-    private val panelLeft: Float,
-    private val panelTop: Float,
-    private val panelRight: Float,
-    private val panelBottom: Float,
-    private val cornerRadius: Float = 40f,
-    private val refractionStrength: Float = 23f,
-    private val chromaticAberration: Float = 1.2f,
-    private val opacity: Float = 1f
+    private val left: Float,
+    private val top: Float,
+    private val right: Float,
+    private val bottom: Float
 ) : GlEffect {
 
     override fun toGlShaderProgram(
         context: Context,
         useHdr: Boolean
     ): GlShaderProgram {
-        return LiquidGlassShaderProgram(
-            context,
-            useHdr,
-            panelLeft,
-            panelTop,
-            panelRight,
-            panelBottom,
-            cornerRadius,
-            refractionStrength,
-            chromaticAberration,
-            opacity
-        )
+        return Program(context, useHdr)
     }
 
-    private class LiquidGlassShaderProgram(
+    private inner class Program(
         context: Context,
-        useHdr: Boolean,
-        private val panelLeft: Float,
-        private val panelTop: Float,
-        private val panelRight: Float,
-        private val panelBottom: Float,
-        private val cornerRadius: Float,
-        private val refractionStrength: Float,
-        private val chromaticAberration: Float,
-        private val opacity: Float
+        useHdr: Boolean
     ) : BaseGlShaderProgram(useHdr, 1) {
 
-        private val program: GlProgram
+        private val gl: GlProgram
 
         init {
             try {
-                program = GlProgram(
+                gl = GlProgram(
                     context,
                     "shaders/vertex_shader_liquid_glass_es2.glsl",
                     "shaders/liquid_glass.frag"
@@ -71,35 +48,15 @@ class LiquidGlassEffect(
                 throw VideoFrameProcessingException(e)
             }
 
-            program.setBufferAttribute(
+            gl.setBufferAttribute(
                 "aFramePosition",
                 GlUtil.getNormalizedCoordinateBounds(),
                 GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
             )
 
-            program.setFloatsUniform(
+            gl.setFloatsUniform(
                 "uTexTransformationMatrix",
                 GlUtil.create4x4IdentityMatrix()
-            )
-
-            program.setFloatUniform(
-                "uCornerRadius",
-                cornerRadius.coerceAtLeast(0f)
-            )
-
-            program.setFloatUniform(
-                "uRefractionStrength",
-                refractionStrength.coerceAtLeast(0f)
-            )
-
-            program.setFloatUniform(
-                "uChromaticAberration",
-                chromaticAberration.coerceAtLeast(0f)
-            )
-
-            program.setFloatUniform(
-                "uOpacity",
-                opacity.coerceIn(0f, 1f)
             )
         }
 
@@ -107,17 +64,7 @@ class LiquidGlassEffect(
             inputWidth: Int,
             inputHeight: Int
         ): Size {
-            val left = panelLeft.coerceIn(0f, inputWidth.toFloat())
-            val right = panelRight.coerceIn(left, inputWidth.toFloat())
-
-            val top = panelTop.coerceIn(0f, inputHeight.toFloat())
-            val bottom = panelBottom.coerceIn(top, inputHeight.toFloat())
-
-            // Перевод координат Canvas в координаты OpenGL.
-            val glTop = inputHeight - bottom
-            val glBottom = inputHeight - top
-
-            program.setFloatsUniform(
+            gl.setFloatsUniform(
                 "uResolution",
                 floatArrayOf(
                     inputWidth.toFloat(),
@@ -125,14 +72,20 @@ class LiquidGlassEffect(
                 )
             )
 
-            program.setFloatsUniform(
+            gl.setFloatsUniform(
                 "uPanelMin",
-                floatArrayOf(left, glTop)
+                floatArrayOf(
+                    left,
+                    inputHeight - bottom
+                )
             )
 
-            program.setFloatsUniform(
+            gl.setFloatsUniform(
                 "uPanelMax",
-                floatArrayOf(right, glBottom)
+                floatArrayOf(
+                    right,
+                    inputHeight - top
+                )
             )
 
             return Size(inputWidth, inputHeight)
@@ -143,15 +96,15 @@ class LiquidGlassEffect(
             presentationTimeUs: Long
         ) {
             try {
-                program.use()
+                gl.use()
 
-                program.setSamplerTexIdUniform(
+                gl.setSamplerTexIdUniform(
                     "uTexture",
                     inputTexId,
                     0
                 )
 
-                program.bindAttributesAndUniforms()
+                gl.bindAttributesAndUniforms()
 
                 GLES20.glDrawArrays(
                     GLES20.GL_TRIANGLE_STRIP,
@@ -170,7 +123,7 @@ class LiquidGlassEffect(
 
         override fun release() {
             try {
-                program.delete()
+                gl.delete()
             } catch (e: GlUtil.GlException) {
                 throw VideoFrameProcessingException(e)
             } finally {
