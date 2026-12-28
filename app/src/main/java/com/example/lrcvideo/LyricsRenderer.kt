@@ -1,4 +1,3 @@
-
 package com.example.lrcvideo
 
 import android.graphics.*
@@ -6,19 +5,28 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.media3.effect.BitmapOverlay
-import kotlin.math.*
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
-data class Line(val t: Double, val text: String)
+data class Line(
+    val t: Double,
+    val text: String
+)
 
 fun parseLrc(src: String): List<Line> {
-    val tag = Regex("\\[(\\d+):(\\d+(?:\\.\\d+)?)\\]")
+    val tag = Regex("""\[(\d+):(\d+(?:\.\d+)?)\]""")
     val result = mutableListOf<Line>()
 
     for (raw in src.lines()) {
         val matches = tag.findAll(raw).toList()
         if (matches.isEmpty()) continue
 
-        val lyric = raw.substring(matches.last().range.last + 1).trim()
+        val lyric = raw.substring(
+            matches.last().range.last + 1
+        ).trim()
+
         if (lyric.isEmpty()) continue
 
         matches.forEach {
@@ -39,7 +47,8 @@ class LyricsRenderer(
     cover: Bitmap,
     private val lines: List<Line>,
     background: Bitmap?,
-    private val cfg: RenderConfig
+    private val cfg: RenderConfig,
+    private val progressThumbnails: List<Bitmap> = emptyList()
 ) : BitmapOverlay() {
 
     private val width = cfg.width
@@ -59,11 +68,25 @@ class LyricsRenderer(
     private val titleRect: RectF
     private val progressRect: RectF
 
-    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val textPaint = TextPaint(
+        Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG
+    ).apply {
         color = Color.WHITE
-        textSize = if (cfg.layout == LayoutPreset.VERTICAL) 48f else 42f
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        shadowLayer(3f, 0f, 2f, Color.BLACK)
+        textSize = if (
+            cfg.layout == LayoutPreset.VERTICAL
+        ) 48f else 42f
+
+        typeface = Typeface.create(
+            "sans-serif-medium",
+            Typeface.BOLD
+        )
+
+        setShadowLayer(
+            3f,
+            0f,
+            2f,
+            Color.BLACK
+        )
     }
 
     private val layouts: List<StaticLayout>
@@ -98,10 +121,16 @@ class LyricsRenderer(
                 height,
                 Bitmap.Config.ARGB_8888
             ).also {
-                Canvas(it).drawColor(Color.rgb(0, 255, 0))
+                Canvas(it).drawColor(
+                    Color.rgb(0, 255, 0)
+                )
             }
 
-            background != null -> cropToFill(background, width, height)
+            background != null -> cropToFill(
+                background,
+                width,
+                height
+            )
 
             else -> Bitmap.createScaledBitmap(
                 square,
@@ -113,28 +142,63 @@ class LyricsRenderer(
 
         when (cfg.layout) {
             LayoutPreset.VERTICAL -> {
-                coverRect = RectF(80f, 70f, 640f, 630f)
-                panelRect = RectF(40f, 680f, 680f, 1230f)
-                titleRect = RectF(40f, 630f, 680f, 675f)
-                progressRect = RectF(40f, 1200f, 680f, 1220f)
+                coverRect = RectF(
+                    80f, 70f, 640f, 630f
+                )
+
+                panelRect = RectF(
+                    40f, 680f, 680f, 1230f
+                )
+
+                titleRect = RectF(
+                    40f, 630f, 680f, 675f
+                )
+
+                progressRect = RectF(
+                    40f, 1200f, 680f, 1220f
+                )
             }
 
             LayoutPreset.SPLIT -> {
-                coverRect = RectF(40f, 60f, 260f, 280f)
-                panelRect = RectF(300f, 40f, 1240f, 680f)
-                titleRect = RectF(40f, 320f, 280f, 420f)
-                progressRect = RectF(40f, 460f, 280f, 490f)
+                coverRect = RectF(
+                    40f, 60f, 260f, 280f
+                )
+
+                panelRect = RectF(
+                    300f, 40f, 1240f, 680f
+                )
+
+                titleRect = RectF(
+                    40f, 320f, 280f, 420f
+                )
+
+                progressRect = RectF(
+                    40f, 460f, 280f, 490f
+                )
             }
 
             else -> {
-                coverRect = RectF(60f, 120f, 540f, 600f)
-                panelRect = RectF(600f, 60f, 1240f, 660f)
-                titleRect = RectF(60f, 35f, 540f, 105f)
-                progressRect = RectF(60f, 620f, 540f, 650f)
+                coverRect = RectF(
+                    60f, 120f, 540f, 600f
+                )
+
+                panelRect = RectF(
+                    600f, 60f, 1240f, 660f
+                )
+
+                titleRect = RectF(
+                    60f, 35f, 540f, 105f
+                )
+
+                progressRect = RectF(
+                    60f, 620f, 540f, 650f
+                )
             }
         }
 
-        val textWidth = (panelRect.width() - 80f).toInt()
+        val textWidth = (
+            panelRect.width() - 80f
+        ).toInt().coerceAtLeast(1)
 
         layouts = lines.map {
             StaticLayout.Builder.obtain(
@@ -145,6 +209,7 @@ class LyricsRenderer(
                 textWidth
             )
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setIncludePad(false)
                 .build()
         }
     }
@@ -154,7 +219,7 @@ class LyricsRenderer(
         targetWidth: Int,
         targetHeight: Int
     ): Bitmap {
-        val scale = maxOf(
+        val scale = max(
             targetWidth.toFloat() / source.width,
             targetHeight.toFloat() / source.height
         )
@@ -178,7 +243,9 @@ class LyricsRenderer(
         )
     }
 
-    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+    override fun getBitmap(
+        presentationTimeUs: Long
+    ): Bitmap {
         val time = presentationTimeUs / 1_000_000.0
         val duration = cfg.durationMs / 1000.0
 
@@ -201,7 +268,11 @@ class LyricsRenderer(
         drawTitle(canvas)
 
         if (cfg.showProgressBar) {
-            drawProgress(canvas, time, duration)
+            drawProgress(
+                canvas,
+                time,
+                duration
+            )
         }
 
         drawLyrics(canvas, time)
@@ -212,7 +283,12 @@ class LyricsRenderer(
     private fun drawCover(canvas: Canvas) {
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK
-            setShadowLayer(32f, 0f, 12f, Color.BLACK)
+            setShadowLayer(
+                32f,
+                0f,
+                12f,
+                Color.BLACK
+            )
         }
 
         canvas.drawRoundRect(
@@ -239,7 +315,10 @@ class LyricsRenderer(
             coverBitmap,
             null,
             coverRect,
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            Paint(
+                Paint.ANTI_ALIAS_FLAG or
+                    Paint.FILTER_BITMAP_FLAG
+            )
         )
 
         canvas.restore()
@@ -248,7 +327,12 @@ class LyricsRenderer(
             val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 7f
-                color = Color.argb(230, 255, 255, 255)
+                color = Color.argb(
+                    230,
+                    255,
+                    255,
+                    255
+                )
             }
 
             val rect = RectF(coverRect).apply {
@@ -272,7 +356,12 @@ class LyricsRenderer(
             textSize = 28f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(4f, 0f, 2f, Color.BLACK)
+            setShadowLayer(
+                4f,
+                0f,
+                2f,
+                Color.BLACK
+            )
         }
 
         canvas.drawText(
@@ -288,23 +377,46 @@ class LyricsRenderer(
         time: Double,
         duration: Double
     ) {
-        if (duration <= 0) return
+        if (duration <= 0.0) return
+
+        val progress = (
+            time / duration
+        ).toFloat().coerceIn(0f, 1f)
 
         when (cfg.progressStyle) {
-            ProgressStyle.THUMBNAILS ->
-                drawThumbnailProgress(canvas, time, duration)
+            ProgressStyle.THUMBNAILS -> {
+                drawThumbnailProgress(
+                    canvas,
+                    progress
+                )
+            }
 
-            ProgressStyle.WAVE ->
-                drawWaveProgress(canvas, time, duration)
+            ProgressStyle.WAVE -> {
+                drawWaveProgress(
+                    canvas,
+                    progress
+                )
+            }
 
-            ProgressStyle.MUSIC ->
-                drawMusicProgress(canvas, time, duration)
+            ProgressStyle.MUSIC -> {
+                drawMusicProgress(
+                    canvas,
+                    progress
+                )
+            }
         }
     }
 
-    private fun drawProgressBackground(canvas: Canvas) {
+    private fun drawProgressBackground(
+        canvas: Canvas
+    ) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(75, 255, 255, 255)
+            color = Color.argb(
+                110,
+                0,
+                0,
+                0
+            )
         }
 
         canvas.drawRoundRect(
@@ -315,151 +427,273 @@ class LyricsRenderer(
         )
     }
 
+    // РЕЖИМ 1: миниатюры кадров видео.
+
     private fun drawThumbnailProgress(
         canvas: Canvas,
-        time: Double,
-        duration: Double
+        progress: Float
     ) {
         drawProgressBackground(canvas)
 
-        val progress = (time / duration).toFloat().coerceIn(0f, 1f)
-
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+        val clip = Path().apply {
+            addRoundRect(
+                progressRect,
+                10f,
+                10f,
+                Path.Direction.CW
+            )
         }
 
-        val filled = RectF(
+        canvas.save()
+        canvas.clipPath(clip)
+
+        val thumbnails = progressThumbnails
+
+        if (thumbnails.isNotEmpty()) {
+            val count = thumbnails.size
+            val cellWidth = progressRect.width() / count
+
+            thumbnails.forEachIndexed { index, bitmap ->
+                val left = progressRect.left +
+                    index * cellWidth
+
+                val target = RectF(
+                    left,
+                    progressRect.top,
+                    left + cellWidth + 1f,
+                    progressRect.bottom
+                )
+
+                canvas.drawBitmap(
+                    bitmap,
+                    null,
+                    target,
+                    Paint(
+                        Paint.ANTI_ALIAS_FLAG or
+                            Paint.FILTER_BITMAP_FLAG
+                    )
+                )
+            }
+        } else {
+            // Для изображения вместо видео используем
+            // повторяющиеся фрагменты обложки.
+            val count = 12
+            val cellWidth = progressRect.width() / count
+
+            for (i in 0 until count) {
+                val left = progressRect.left +
+                    i * cellWidth
+
+                canvas.drawBitmap(
+                    coverBitmap,
+                    null,
+                    RectF(
+                        left,
+                        progressRect.top,
+                        left + cellWidth + 1f,
+                        progressRect.bottom
+                    ),
+                    Paint(
+                        Paint.ANTI_ALIAS_FLAG or
+                            Paint.FILTER_BITMAP_FLAG
+                    )
+                )
+            }
+        }
+
+        val filled = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                65,
+                255,
+                255,
+                255
+            )
+        }
+
+        canvas.drawRect(
             progressRect.left,
             progressRect.top,
-            progressRect.left + progressRect.width() * progress,
-            progressRect.bottom
+            progressRect.left +
+                progressRect.width() * progress,
+            progressRect.bottom,
+            filled
         )
 
-        canvas.drawRoundRect(
-            filled,
-            10f,
-            10f,
-            fill
-        )
+        canvas.restore()
 
-        val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-        }
-
-        val x = progressRect.left + progressRect.width() * progress
-
-        canvas.drawLine(
-            x,
-            progressRect.top - 5f,
-            x,
-            progressRect.bottom + 5f,
-            marker
+        drawProgressMarker(
+            canvas,
+            progress
         )
     }
+
+    // РЕЖИМ 2: плавная волнообразная полоса.
 
     private fun drawWaveProgress(
         canvas: Canvas,
-        time: Double,
-        duration: Double
+        progress: Float
     ) {
         drawProgressBackground(canvas)
 
-        val progress = (time / duration).toFloat().coerceIn(0f, 1f)
-        val count = 100
+        val count = 110
         val step = progressRect.width() / count
 
+        val centerY = progressRect.centerY()
+        val maxHeight = progressRect.height() * 0.44f
+
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            strokeWidth = maxOf(2f, step * 0.65f)
             strokeCap = Paint.Cap.ROUND
+            strokeWidth = max(
+                1.5f,
+                step * 0.62f
+            )
         }
 
         for (i in 0 until count) {
-            val x = progressRect.left + i * step + step / 2f
+            val normalized = i.toFloat() / (count - 1)
+
+            val x = progressRect.left +
+                normalized * progressRect.width()
 
             val wave = (
-                0.5f +
-                    0.5f * sin(i * 0.42f)
+                sin(i * 0.18f) * 0.5f +
+                    sin(i * 0.075f + 1.2f) * 0.3f +
+                    sin(i * 0.31f + 2.1f) * 0.2f
                 )
 
-            val h = 3f + wave * progressRect.height() * 0.8f
+            val amplitude = (
+                0.35f + abs(wave) * 0.65f
+            )
 
-            paint.alpha = if (i.toFloat() / count <= progress) {
-                255
+            val h = maxHeight * amplitude
+
+            paint.color = if (normalized <= progress) {
+                Color.WHITE
             } else {
-                100
+                Color.argb(
+                    105,
+                    255,
+                    255,
+                    255
+                )
             }
 
             canvas.drawLine(
                 x,
-                progressRect.centerY() - h / 2f,
+                centerY - h,
                 x,
-                progressRect.centerY() + h / 2f,
+                centerY + h,
                 paint
             )
         }
+
+        drawProgressMarker(
+            canvas,
+            progress
+        )
     }
+
+    // РЕЖИМ 3: визуализация реальной громкости аудио.
 
     private fun drawMusicProgress(
         canvas: Canvas,
-        time: Double,
-        duration: Double
+        progress: Float
     ) {
         drawProgressBackground(canvas)
 
-        val progress = (time / duration).toFloat().coerceIn(0f, 1f)
         val levels = cfg.audioLevels
         val count = 120
+
         val step = progressRect.width() / count
+        val centerY = progressRect.centerY()
+
+        val maxHeight = progressRect.height() * 0.46f
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            strokeWidth = maxOf(2f, step * 0.7f)
             strokeCap = Paint.Cap.ROUND
+            strokeWidth = max(
+                2f,
+                step * 0.65f
+            )
         }
 
         for (i in 0 until count) {
-            val x = progressRect.left + i * step + step / 2f
+            val normalized = i.toFloat() / count
 
-            val index = if (levels.isEmpty()) 0 else
-                (i.toFloat() / count * levels.size)
-                    .toInt()
-                    .coerceIn(0, levels.lastIndex)
-
-            val amplitude = if (levels.isEmpty()) {
-                0.1f
+            val index = if (levels.isEmpty()) {
+                0
             } else {
-                levels[index]
+                (
+                    normalized * levels.size
+                    ).toInt().coerceIn(
+                    0,
+                    levels.lastIndex
+                )
             }
 
-            val h = 4f + amplitude * progressRect.height()
-
-            paint.alpha = if (i.toFloat() / count <= progress) {
-                255
+            val amplitude = if (levels.isEmpty()) {
+                0f
             } else {
-                90
+                levels[index].coerceIn(0f, 1f)
+            }
+
+            val x = progressRect.left +
+                i * step + step / 2f
+
+            val h = max(
+                2f,
+                amplitude * maxHeight
+            )
+
+            paint.color = if (normalized <= progress) {
+                Color.WHITE
+            } else {
+                Color.argb(
+                    95,
+                    255,
+                    255,
+                    255
+                )
             }
 
             canvas.drawLine(
                 x,
-                progressRect.centerY() - h / 2f,
+                centerY - h,
                 x,
-                progressRect.centerY() + h / 2f,
+                centerY + h,
                 paint
             )
         }
 
-        val x = progressRect.left + progressRect.width() * progress
+        drawProgressMarker(
+            canvas,
+            progress
+        )
+    }
+
+    private fun drawProgressMarker(
+        canvas: Canvas,
+        progress: Float
+    ) {
+        val x = progressRect.left +
+            progressRect.width() * progress
+
+        val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+            setShadowLayer(
+                5f,
+                0f,
+                0f,
+                Color.BLACK
+            )
+        }
 
         canvas.drawCircle(
             x,
             progressRect.centerY(),
-            7f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-            }
+            5f,
+            marker
         )
     }
 
@@ -468,7 +702,12 @@ class LyricsRenderer(
         time: Double
     ) {
         val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(14, 255, 255, 255)
+            color = Color.argb(
+                14,
+                255,
+                255,
+                255
+            )
         }
 
         canvas.drawRoundRect(
@@ -478,22 +717,39 @@ class LyricsRenderer(
             panelPaint
         )
 
-        val active = lines.indexOfLast { it.t <= time }
+        val active = lines.indexOfLast {
+            it.t <= time
+        }
+
         if (active < 0) return
 
         val gap = 30f
         val range = 4
         val centerY = panelRect.centerY()
 
+        val direction = if (
+            cfg.textDirection == TextDirection.BOTTOM
+        ) {
+            -1f
+        } else {
+            1f
+        }
+
+        val clip = Path().apply {
+            addRoundRect(
+                panelRect,
+                40f,
+                40f,
+                Path.Direction.CW
+            )
+        }
+
         canvas.save()
-        canvas.clipRoundRect(
-            panelRect,
-            40f,
-            40f
-        )
+        canvas.clipPath(clip)
 
         for (offset in -range..range) {
             val index = active + offset
+
             if (index !in layouts.indices) continue
 
             val distance = abs(offset)
@@ -507,22 +763,25 @@ class LyricsRenderer(
                 else -> 35
             }
 
-            val paint = TextPaint(textPaint).apply {
-                this.alpha = alpha
-            }
-
             val y = centerY +
-                offset * (textPaint.textSize + gap) -
+                offset * direction *
+                (textPaint.textSize + gap) -
                 layout.height / 2f
 
             canvas.save()
 
             canvas.translate(
-                panelRect.centerX() - layout.width / 2f,
+                panelRect.centerX() -
+                    layout.width / 2f,
                 y
             )
 
+            val originalAlpha = textPaint.alpha
+            textPaint.alpha = alpha
+
             layout.draw(canvas)
+
+            textPaint.alpha = originalAlpha
 
             canvas.restore()
         }
