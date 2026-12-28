@@ -1,4 +1,3 @@
-
 package com.example.lrcvideo
 
 import android.content.Context
@@ -15,10 +14,14 @@ import java.io.IOException
 
 @UnstableApi
 class LiquidGlassEffect(
-    private val left: Float,
-    private val top: Float,
-    private val right: Float,
-    private val bottom: Float
+    private val panelLeft: Float,
+    private val panelTop: Float,
+    private val panelRight: Float,
+    private val panelBottom: Float,
+    private val cornerRadius: Float = 40f,
+    private val refractionStrength: Float = 23f,
+    private val chromaticAberration: Float = 1.2f,
+    private val opacity: Float = 1f
 ) : GlEffect {
 
     override fun toGlShaderProgram(
@@ -42,51 +45,72 @@ class LiquidGlassEffect(
                     "shaders/vertex_shader_liquid_glass_es2.glsl",
                     "shaders/liquid_glass.frag"
                 )
+
+                gl.setBufferAttribute(
+                    "aFramePosition",
+                    GlUtil.getNormalizedCoordinateBounds(),
+                    GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+                )
+
+                gl.setFloatsUniform(
+                    "uTexTransformationMatrix",
+                    GlUtil.create4x4IdentityMatrix()
+                )
+
+                gl.setFloatUniform(
+                    "uCornerRadius",
+                    cornerRadius
+                )
+
+                gl.setFloatUniform(
+                    "uRefractionStrength",
+                    refractionStrength
+                )
+
+                gl.setFloatUniform(
+                    "uChromaticAberration",
+                    chromaticAberration
+                )
+
             } catch (e: IOException) {
                 throw VideoFrameProcessingException(e)
             } catch (e: GlUtil.GlException) {
                 throw VideoFrameProcessingException(e)
             }
-
-            gl.setBufferAttribute(
-                "aFramePosition",
-                GlUtil.getNormalizedCoordinateBounds(),
-                GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
-            )
-
-            gl.setFloatsUniform(
-                "uTexTransformationMatrix",
-                GlUtil.create4x4IdentityMatrix()
-            )
         }
 
         override fun configure(
             inputWidth: Int,
             inputHeight: Int
         ): Size {
-            gl.setFloatsUniform(
-                "uResolution",
-                floatArrayOf(
-                    inputWidth.toFloat(),
-                    inputHeight.toFloat()
+            try {
+                gl.setFloatsUniform(
+                    "uResolution",
+                    floatArrayOf(
+                        inputWidth.toFloat(),
+                        inputHeight.toFloat()
+                    )
                 )
-            )
 
-            gl.setFloatsUniform(
-                "uPanelMin",
-                floatArrayOf(
-                    left,
-                    inputHeight - bottom
+                gl.setFloatsUniform(
+                    "uPanelMin",
+                    floatArrayOf(
+                        panelLeft,
+                        inputHeight - panelBottom
+                    )
                 )
-            )
 
-            gl.setFloatsUniform(
-                "uPanelMax",
-                floatArrayOf(
-                    right,
-                    inputHeight - top
+                gl.setFloatsUniform(
+                    "uPanelMax",
+                    floatArrayOf(
+                        panelRight,
+                        inputHeight - panelTop
+                    )
                 )
-            )
+
+            } catch (e: GlUtil.GlException) {
+                throw VideoFrameProcessingException(e)
+            }
 
             return Size(inputWidth, inputHeight)
         }
@@ -113,6 +137,7 @@ class LiquidGlassEffect(
                 )
 
                 GlUtil.checkGlError()
+
             } catch (e: GlUtil.GlException) {
                 throw VideoFrameProcessingException(
                     e,
