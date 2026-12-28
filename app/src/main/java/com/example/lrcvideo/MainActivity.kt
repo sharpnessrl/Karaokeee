@@ -24,8 +24,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.*
-import com.google.common.collect.ImmutableList
 import java.io.File
 
 @OptIn(UnstableApi::class)
@@ -391,7 +391,7 @@ class MainActivity : ComponentActivity() {
             )
 
             val overlay = OverlayEffect(
-                ImmutableList.of(
+                mutableListOf<TextureOverlay>(
                     LyricsRenderer(
                         coverBmp,
                         lines,
