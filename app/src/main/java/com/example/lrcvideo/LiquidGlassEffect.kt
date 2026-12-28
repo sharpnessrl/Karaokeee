@@ -59,9 +59,6 @@ class LiquidGlassEffect(
 
         private val program: GlProgram
 
-        private var frameWidth = 0
-        private var frameHeight = 0
-
         init {
             try {
                 program = GlProgram(
@@ -88,17 +85,17 @@ class LiquidGlassEffect(
 
             program.setFloatUniform(
                 "uCornerRadius",
-                cornerRadius
+                cornerRadius.coerceAtLeast(0f)
             )
 
             program.setFloatUniform(
                 "uRefractionStrength",
-                refractionStrength
+                refractionStrength.coerceAtLeast(0f)
             )
 
             program.setFloatUniform(
                 "uChromaticAberration",
-                chromaticAberration
+                chromaticAberration.coerceAtLeast(0f)
             )
 
             program.setFloatUniform(
@@ -111,8 +108,14 @@ class LiquidGlassEffect(
             inputWidth: Int,
             inputHeight: Int
         ): Size {
-            frameWidth = inputWidth
-            frameHeight = inputHeight
+            /*
+             * Canvas использует начало координат сверху слева.
+             * OpenGL использует начало координат снизу слева.
+             *
+             * Поэтому координаты панели по Y необходимо перевернуть.
+             */
+            val glPanelTop = inputHeight - panelBottom
+            val glPanelBottom = inputHeight - panelTop
 
             program.setFloatsUniform(
                 "uResolution",
@@ -126,7 +129,7 @@ class LiquidGlassEffect(
                 "uPanelMin",
                 floatArrayOf(
                     panelLeft,
-                    panelTop
+                    glPanelTop
                 )
             )
 
@@ -134,7 +137,7 @@ class LiquidGlassEffect(
                 "uPanelMax",
                 floatArrayOf(
                     panelRight,
-                    panelBottom
+                    glPanelBottom
                 )
             )
 
