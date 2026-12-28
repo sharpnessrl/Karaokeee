@@ -31,23 +31,49 @@ vec2 roundedBoxNormal(
     vec2 halfSize,
     float radius
 ) {
-    float epsilon = 0.002;
+    float epsilon = 0.5;
 
     float dx =
-        roundedBoxSDF(p + vec2(epsilon, 0.0), halfSize, radius)
+        roundedBoxSDF(
+            p + vec2(epsilon, 0.0),
+            halfSize,
+            radius
+        )
         -
-        roundedBoxSDF(p - vec2(epsilon, 0.0), halfSize, radius);
+        roundedBoxSDF(
+            p - vec2(epsilon, 0.0),
+            halfSize,
+            radius
+        );
 
     float dy =
-        roundedBoxSDF(p + vec2(0.0, epsilon), halfSize, radius)
+        roundedBoxSDF(
+            p + vec2(0.0, epsilon),
+            halfSize,
+            radius
+        )
         -
-        roundedBoxSDF(p - vec2(0.0, epsilon), halfSize, radius);
+        roundedBoxSDF(
+            p - vec2(0.0, epsilon),
+            halfSize,
+            radius
+        );
 
     return normalize(vec2(dx, dy) + vec2(0.00001));
 }
 
+vec2 clampUV(vec2 uv) {
+    vec2 halfPixel = 0.5 / uResolution;
+
+    return clamp(
+        uv,
+        halfPixel,
+        vec2(1.0) - halfPixel
+    );
+}
+
 void main() {
-    vec2 uv = vTexCoord;
+    vec2 uv = clampUV(vTexCoord);
 
     vec4 original = texture2D(uTexture, uv);
 
@@ -56,12 +82,17 @@ void main() {
     vec2 panelCenter = (uPanelMin + uPanelMax) * 0.5;
     vec2 halfSize = (uPanelMax - uPanelMin) * 0.5;
 
+    float radius = min(
+        uCornerRadius,
+        min(halfSize.x, halfSize.y)
+    );
+
     vec2 localPosition = pixelPosition - panelCenter;
 
     float distance = roundedBoxSDF(
         localPosition,
         halfSize,
-        uCornerRadius
+        radius
     );
 
     if (distance > 0.0) {
@@ -74,7 +105,7 @@ void main() {
     vec2 normal = roundedBoxNormal(
         localPosition,
         halfSize,
-        uCornerRadius
+        radius
     );
 
     float edgeFactor = 1.0 - smoothstep(
@@ -89,18 +120,25 @@ void main() {
         edgeDistance
     );
 
+    // Оптическое смещение изображения.
     vec2 refraction = normal
         * uRefractionStrength
         * edgeFactor;
 
-    vec2 refractedUV = uv - refraction / uResolution;
+    vec2 refractedUV = clampUV(
+        uv - refraction / uResolution
+    );
 
+    // Незначительное цветовое расслоение.
     vec2 chromaticOffset =
-        normal * uChromaticAberration * edgeFactor / uResolution;
+        normal
+        * uChromaticAberration
+        * edgeFactor
+        / uResolution;
 
     float red = texture2D(
         uTexture,
-        refractedUV + chromaticOffset
+        clampUV(refractedUV + chromaticOffset)
     ).r;
 
     float green = texture2D(
@@ -110,7 +148,7 @@ void main() {
 
     float blue = texture2D(
         uTexture,
-        refractedUV - chromaticOffset
+        clampUV(refractedUV - chromaticOffset)
     ).b;
 
     vec3 refractedColor = vec3(red, green, blue);
@@ -121,17 +159,20 @@ void main() {
         clamp(uOpacity, 0.0, 1.0)
     );
 
-    // Едва заметное отражение, без белой обводки.
+    // Слабое оптическое отражение без белой обводки.
     float reflection = edgeFactor * 0.035;
 
     glassColor += vec3(reflection);
 
-    // Сохраняем детали изображения внутри стекла.
+    // В центре панели эффект слабее, чем у краёв.
     glassColor = mix(
         original.rgb,
         glassColor,
         interiorFactor
     );
 
-    gl_FragColor = vec4(glassColor, original.a);
+    gl_FragColor = vec4(
+        glassColor,
+        original.a
+    );
 }
