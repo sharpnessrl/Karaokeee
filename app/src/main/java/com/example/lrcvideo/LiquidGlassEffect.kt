@@ -30,20 +30,19 @@ class LiquidGlassEffect(
         useHdr: Boolean
     ): GlShaderProgram {
         return LiquidGlassShaderProgram(
-            context = context,
-            useHdr = useHdr,
-            panelLeft = panelLeft,
-            panelTop = panelTop,
-            panelRight = panelRight,
-            panelBottom = panelBottom,
-            cornerRadius = cornerRadius,
-            refractionStrength = refractionStrength,
-            chromaticAberration = chromaticAberration,
-            opacity = opacity
+            context,
+            useHdr,
+            panelLeft,
+            panelTop,
+            panelRight,
+            panelBottom,
+            cornerRadius,
+            refractionStrength,
+            chromaticAberration,
+            opacity
         )
     }
 
-    @UnstableApi
     private class LiquidGlassShaderProgram(
         context: Context,
         useHdr: Boolean,
@@ -108,14 +107,15 @@ class LiquidGlassEffect(
             inputWidth: Int,
             inputHeight: Int
         ): Size {
-            /*
-             * Canvas использует начало координат сверху слева.
-             * OpenGL использует начало координат снизу слева.
-             *
-             * Поэтому координаты панели по Y необходимо перевернуть.
-             */
-            val glPanelTop = inputHeight - panelBottom
-            val glPanelBottom = inputHeight - panelTop
+            val left = panelLeft.coerceIn(0f, inputWidth.toFloat())
+            val right = panelRight.coerceIn(left, inputWidth.toFloat())
+
+            val top = panelTop.coerceIn(0f, inputHeight.toFloat())
+            val bottom = panelBottom.coerceIn(top, inputHeight.toFloat())
+
+            // Перевод координат Canvas в координаты OpenGL.
+            val glTop = inputHeight - bottom
+            val glBottom = inputHeight - top
 
             program.setFloatsUniform(
                 "uResolution",
@@ -127,18 +127,12 @@ class LiquidGlassEffect(
 
             program.setFloatsUniform(
                 "uPanelMin",
-                floatArrayOf(
-                    panelLeft,
-                    glPanelTop
-                )
+                floatArrayOf(left, glTop)
             )
 
             program.setFloatsUniform(
                 "uPanelMax",
-                floatArrayOf(
-                    panelRight,
-                    glPanelBottom
-                )
+                floatArrayOf(right, glBottom)
             )
 
             return Size(inputWidth, inputHeight)
