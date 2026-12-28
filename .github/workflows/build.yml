@@ -1,178 +1,88 @@
 
-name: Build Prism Full
+name: Build Karaokeee APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
 
 concurrency:
-  group: prism-build
+  group: karaokeee-build
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build Full APK
+    name: Build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
 
     steps:
-      # Получение исходников
-      - name: Checkout Prism
+      # Download source code
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 1
 
-      # Java
-      - name: Set up Java 17
+      # Install Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
 
-      # Python
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      # Android SDK
+      # Install Android SDK
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
+      # Accept licenses
       - name: Accept Android licenses
         run: |
           yes | sdkmanager --licenses || true
 
-      # Android SDK components
-      - name: Install Android components
+      # Install required Android components
+      - name: Install Android SDK components
         run: |
           set -euo pipefail
 
-          echo "Checking available Android SDK packages..."
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
-          sdkmanager --list --channel=3 > sdk-packages.txt
-
-          CMAKE_PACKAGE="$(
-            awk -F '|' '
-              {
-                path = $1
-                gsub(/^[[:space:]]+|[[:space:]]+$/, "", path)
-
-                if (path ~ /^cmake;[0-9]+\.[0-9]+/) {
-                  split(path, parts, ";")
-                  split(parts[2], version, ".")
-
-                  if (version[1] + 0 >= 4) {
-                    print path
-                  }
-                }
-              }
-            ' sdk-packages.txt | sort -Vu | tail -n 1
-          )"
-
-          if [ -z "$CMAKE_PACKAGE" ]; then
-            echo "ERROR: CMake 4.0.0 or newer was not found."
-            echo "Available CMake packages:"
-            grep -i cmake sdk-packages.txt || true
-            exit 1
-          fi
-
-          echo "Selected CMake package: $CMAKE_PACKAGE"
-
-          sdkmanager --channel=3 --install \
-            "platforms;android-37" \
-            "build-tools;36.0.0" \
-            "ndk;29.0.14206865" \
-            "$CMAKE_PACKAGE"
-
-          echo "Android SDK installation completed."
-
-      # Configure application ID
-      - name: Configure Prism package
+      # Prepare Gradle
+      - name: Prepare Gradle
         run: |
           set -euo pipefail
-
-          if grep -q '^APP_PACKAGE=' gradle.properties; then
-            sed -i 's/^APP_PACKAGE=.*/APP_PACKAGE=ru.farexx.prism/' gradle.properties
-          else
-            echo 'APP_PACKAGE=ru.farexx.prism' >> gradle.properties
-          fi
-
-          echo "Application package configured:"
-          grep '^APP_PACKAGE=' gradle.properties
-
-      # API keys and signing configuration
-      - name: Prepare build configuration
-        env:
-          APP_ID: ${{ secrets.APP_ID }}
-          APP_HASH: ${{ secrets.APP_HASH }}
-          MAPS_V2_API: ${{ secrets.MAPS_V2_API }}
-        run: |
-          set -euo pipefail
-
-          if [ -z "$APP_ID" ] || [ -z "$APP_HASH" ]; then
-            echo "ERROR: APP_ID and APP_HASH secrets are required."
-            exit 1
-          fi
-
-          mkdir -p TMessagesProj/config
-
-          KEY_PASSWORD="$(openssl rand -hex 24)"
-
-          keytool -genkeypair \
-            -keystore TMessagesProj/config/exteraGram.jks \
-            -storepass "$KEY_PASSWORD" \
-            -keypass "$KEY_PASSWORD" \
-            -alias prism-ci \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Prism CI,O=Prism,C=US" \
-            -noprompt
-
-          cat > API_KEYS <<EOF
-          APP_ID=${APP_ID}
-          APP_HASH="${APP_HASH}"
-          MAPS_V2_API=${MAPS_V2_API}
-          SIGNING_KEY_PASSWORD=${KEY_PASSWORD}
-          SIGNING_KEY_ALIAS=prism-ci
-          SIGNING_KEY_STORE_PASSWORD=${KEY_PASSWORD}
-          EOF
+          chmod +x ./gradlew
 
       # Build APK
-      - name: Build Prism Full
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Build Karaokeee
         run: |
           set -euo pipefail
-
-          chmod +x ./gradlew
 
           ./gradlew \
             --no-daemon \
             --stacktrace \
             --build-cache \
-            :TMessagesProj:assembleFullBetaDebug
+            :app:assembleDebug
 
-      # Collect APK files
-      - name: Prepare APK artifacts
+      # Check APK
+      - name: Verify APK
         run: |
           set -euo pipefail
 
+          APK_DIR="app/build/outputs/apk/debug"
+
+          if [ ! -d "$APK_DIR" ]; then
+            echo "ERROR: APK output directory not found."
+            exit 1
+          fi
+
           mkdir -p dist
 
-          echo "Searching for generated APK files..."
-
-          find TMessagesProj/build/outputs/apk \
-            -type f \
-            -name "*.apk" \
-            -print
-
-          find TMessagesProj/build/outputs/apk \
+          find "$APK_DIR" \
             -type f \
             -name "*.apk" \
             -exec cp {} dist/ \;
@@ -184,14 +94,14 @@ jobs:
 
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
 
-          echo "Generated APK files:"
+          echo "Generated APK:"
           ls -lh dist/
 
       # Upload APK
-      - name: Upload Prism APK
+      - name: Upload Karaokeee APK
         uses: actions/upload-artifact@v4
         with:
-          name: Prism-Full-APK
+          name: Karaokeee-APK
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
