@@ -4,8 +4,7 @@ package com.example.lrcvideo
 enum class LayoutPreset {
     HORIZONTAL,
     VERTICAL,
-    SPLIT,
-    PERSPECTIVE
+    SPLIT
 }
 
 enum class TextDirection {
@@ -50,7 +49,6 @@ data class RenderConfig(
         ): RenderConfig {
             val (w, h) = when (layout) {
                 LayoutPreset.VERTICAL -> 720 to 1280
-                LayoutPreset.PERSPECTIVE -> 720 to 1280
                 else -> 1280 to 720
             }
 

@@ -76,10 +76,6 @@ class LyricsRenderer(
             cfg.layout == LayoutPreset.VERTICAL
         ) 48f else 42f
 
-        if (cfg.layout == LayoutPreset.PERSPECTIVE) {
-            textSize = 40f
-        }
-
         typeface = Typeface.create(
             "sans-serif-medium",
             Typeface.BOLD
@@ -110,7 +106,6 @@ class LyricsRenderer(
             LayoutPreset.VERTICAL -> 560
             LayoutPreset.SPLIT -> 220
             LayoutPreset.HORIZONTAL -> 480
-            LayoutPreset.PERSPECTIVE -> 280
         }
 
         coverBitmap = Bitmap.createScaledBitmap(
@@ -146,24 +141,6 @@ class LyricsRenderer(
         }
 
         when (cfg.layout) {
-            LayoutPreset.PERSPECTIVE -> {
-                coverRect = RectF(
-                    58f, 215f, 338f, 495f
-                )
-
-                panelRect = RectF(
-                    315f, 350f, 685f, 1018f
-                )
-
-                titleRect = RectF(
-                    45f, 1050f, 675f, 1120f
-                )
-
-                progressRect = RectF(
-                    45f, 1168f, 675f, 1192f
-                )
-            }
-
             LayoutPreset.VERTICAL -> {
                 coverRect = RectF(
                     80f, 70f, 640f, 630f
@@ -202,19 +179,19 @@ class LyricsRenderer(
 
             else -> {
                 coverRect = RectF(
-                    60f, 120f, 540f, 600f
+                    90f, 170f, 390f, 470f
                 )
 
                 panelRect = RectF(
-                    600f, 60f, 1240f, 660f
+                    470f, 110f, 1220f, 650f
                 )
 
                 titleRect = RectF(
-                    60f, 35f, 540f, 105f
+                    70f, 490f, 410f, 555f
                 )
 
                 progressRect = RectF(
-                    60f, 620f, 540f, 650f
+                    70f, 625f, 410f, 655f
                 )
             }
         }
@@ -298,104 +275,9 @@ class LyricsRenderer(
             )
         }
 
-        if (cfg.layout == LayoutPreset.PERSPECTIVE) {
-            drawPerspectiveDetails(canvas)
-        }
-
         drawLyrics(canvas, time)
 
         return bitmap
-    }
-
-    private fun drawPerspectiveDetails(canvas: Canvas) {
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = Color.argb(
-                38,
-                255,
-                80,
-                80
-            )
-        }
-
-        val vanishingX = width * 0.42f
-        val horizonY = height * 0.34f
-
-        for (i in -10..10) {
-            val bottomX = width * (
-                0.5f + i * 0.095f
-            )
-
-            canvas.drawLine(
-                vanishingX,
-                horizonY,
-                bottomX,
-                height.toFloat(),
-                gridPaint
-            )
-        }
-
-        for (i in 1..12) {
-            val ratio = i.toFloat() / 12f
-            val curvedRatio = ratio * ratio
-            val y = horizonY +
-                (height - horizonY) * curvedRatio
-
-            canvas.drawLine(
-                0f,
-                y,
-                width.toFloat(),
-                y,
-                gridPaint
-            )
-        }
-
-        val panelFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 5f
-            color = Color.rgb(
-                255,
-                46,
-                46
-            )
-            setShadowLayer(
-                12f,
-                0f,
-                3f,
-                Color.argb(
-                    180,
-                    255,
-                    20,
-                    20
-                )
-            )
-        }
-
-        canvas.drawRoundRect(
-            panelRect,
-            18f,
-            18f,
-            panelFrame
-        )
-
-        val coverFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 4f
-            color = Color.argb(
-                210,
-                255,
-                255,
-                255
-            )
-        }
-
-        canvas.drawRoundRect(
-            coverRect,
-            24f,
-            24f,
-            coverFrame
-        )
     }
 
     private fun drawCover(canvas: Canvas) {
@@ -485,20 +367,8 @@ class LyricsRenderer(
         val titleX: Float
         val titleY: Float
 
-        if (cfg.layout == LayoutPreset.PERSPECTIVE) {
-            paint.color = Color.rgb(
-                255,
-                62,
-                62
-            )
-            paint.textSize = 34f
-            paint.textAlign = Paint.Align.LEFT
-            titleX = titleRect.left
-            titleY = titleRect.centerY() + 12f
-        } else {
-            titleX = titleRect.centerX()
-            titleY = titleRect.centerY() + 10f
-        }
+        titleX = titleRect.centerX()
+        titleY = titleRect.centerY() + 10f
 
         canvas.drawText(
             cfg.title.orEmpty(),
@@ -530,7 +400,8 @@ class LyricsRenderer(
             ProgressStyle.WAVE -> {
                 drawWaveProgress(
                     canvas,
-                    progress
+                    progress,
+                    time
                 )
             }
 
@@ -675,7 +546,8 @@ class LyricsRenderer(
 
     private fun drawWaveProgress(
         canvas: Canvas,
-        progress: Float
+        progress: Float,
+        time: Double
     ) {
         drawProgressBackground(canvas)
 
@@ -705,8 +577,14 @@ class LyricsRenderer(
                     sin(i * 0.31f + 2.1f) * 0.2f
                 )
 
+            val movingWave = sin(
+                i * 0.24f +
+                    time.toFloat() * 4.2f
+            ) * 0.12f
+
             val amplitude = (
-                0.35f + abs(wave) * 0.65f
+                0.35f +
+                    abs(wave + movingWave) * 0.65f
             )
 
             val h = maxHeight * amplitude
@@ -978,10 +856,8 @@ class LyricsRenderer(
 
         if (active < 0) return
 
-        val gap = if (
-            cfg.layout == LayoutPreset.PERSPECTIVE
-        ) 58f else 58f
-        val range = 4
+        val gap = 66f
+        val range = 5
         val centerY = panelRect.centerY()
 
         val direction = if (
@@ -1042,15 +918,20 @@ class LyricsRenderer(
                 (textPaint.textSize + gap) -
                 layout.height / 2f
 
-            val transitionShift = if (
-                cfg.layout == LayoutPreset.PERSPECTIVE &&
-                transitionProgress < 1.0
-            ) {
+            val transitionShift = if (transitionProgress < 1.0) {
                 direction * (
                     textPaint.textSize + gap
                 ) * (1f - ease)
             } else {
                 0f
+            }
+
+            val transitionAlpha = if (
+                distance == 0 && transitionProgress < 1.0
+            ) {
+                (alpha * (0.72f + ease * 0.28f)).toInt()
+            } else {
+                alpha
             }
 
             canvas.save()
@@ -1062,27 +943,7 @@ class LyricsRenderer(
             )
 
             val originalAlpha = textPaint.alpha
-            textPaint.alpha = alpha
-
-            if (cfg.layout == LayoutPreset.PERSPECTIVE) {
-                val paint = layout.paint
-                paint.color = if (distance == 0) {
-                    Color.rgb(255, 46, 46)
-                } else {
-                    Color.rgb(130, 130, 130)
-                }
-
-                paint.setShadowLayer(
-                    if (distance == 0) 8f else 3f,
-                    0f,
-                    2f,
-                    if (distance == 0) {
-                        Color.argb(220, 255, 20, 20)
-                    } else {
-                        Color.BLACK
-                    }
-                )
-            }
+            textPaint.alpha = transitionAlpha
 
             layout.draw(canvas)
 

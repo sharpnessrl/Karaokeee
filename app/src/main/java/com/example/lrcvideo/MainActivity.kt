@@ -200,8 +200,7 @@ class MainActivity : ComponentActivity() {
         listOf(
             "16:9" to LayoutPreset.HORIZONTAL,
             "9:16" to LayoutPreset.VERTICAL,
-            "Сплит" to LayoutPreset.SPLIT,
-            "Перспектива" to LayoutPreset.PERSPECTIVE
+            "Сплит" to LayoutPreset.SPLIT
         ).forEach { (name, preset) ->
             layoutGroup.addView(
                 RadioButton(this).apply {
