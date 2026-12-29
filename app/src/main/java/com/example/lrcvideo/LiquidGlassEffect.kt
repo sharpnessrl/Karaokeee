@@ -72,6 +72,11 @@ class LiquidGlassEffect(
                     chromaticAberration
                 )
 
+                gl.setFloatUniform(
+                    "uOpacity",
+                    opacity
+                )
+
             } catch (e: IOException) {
                 throw VideoFrameProcessingException(e)
             } catch (e: GlUtil.GlException) {

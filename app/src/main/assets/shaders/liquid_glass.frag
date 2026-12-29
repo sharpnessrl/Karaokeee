@@ -9,6 +9,7 @@ uniform vec2 uPanelMax;
 uniform float uCornerRadius;
 uniform float uRefractionStrength;
 uniform float uChromaticAberration;
+uniform float uOpacity;
 
 varying vec2 vTexCoord;
 
@@ -92,12 +93,18 @@ void main() {
 
     vec3 glass = vec3(red, green, blue);
 
-    float reflection = edge * 0.025;
+    vec3 reflected = glass;
+    reflected += texture2D(
+        uTexture,
+        clampUV(uv - offset * 2.2)
+    ).rgb * edge * 0.18;
 
-    glass += vec3(reflection);
+    float reflection = edge * 0.09;
+
+    reflected += vec3(reflection);
 
     gl_FragColor = vec4(
-        glass,
-        original.a
+        mix(original.rgb, reflected, uOpacity),
+        mix(original.a, 1.0, uOpacity)
     );
 }

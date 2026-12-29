@@ -76,6 +76,10 @@ class LyricsRenderer(
             cfg.layout == LayoutPreset.VERTICAL
         ) 48f else 42f
 
+        if (cfg.layout == LayoutPreset.PERSPECTIVE) {
+            textSize = 40f
+        }
+
         typeface = Typeface.create(
             "sans-serif-medium",
             Typeface.BOLD
@@ -106,6 +110,7 @@ class LyricsRenderer(
             LayoutPreset.VERTICAL -> 560
             LayoutPreset.SPLIT -> 220
             LayoutPreset.HORIZONTAL -> 480
+            LayoutPreset.PERSPECTIVE -> 280
         }
 
         coverBitmap = Bitmap.createScaledBitmap(
@@ -141,6 +146,24 @@ class LyricsRenderer(
         }
 
         when (cfg.layout) {
+            LayoutPreset.PERSPECTIVE -> {
+                coverRect = RectF(
+                    58f, 215f, 338f, 495f
+                )
+
+                panelRect = RectF(
+                    315f, 350f, 685f, 1018f
+                )
+
+                titleRect = RectF(
+                    45f, 1050f, 675f, 1120f
+                )
+
+                progressRect = RectF(
+                    45f, 1168f, 675f, 1192f
+                )
+            }
+
             LayoutPreset.VERTICAL -> {
                 coverRect = RectF(
                     80f, 70f, 640f, 630f
@@ -275,9 +298,104 @@ class LyricsRenderer(
             )
         }
 
+        if (cfg.layout == LayoutPreset.PERSPECTIVE) {
+            drawPerspectiveDetails(canvas)
+        }
+
         drawLyrics(canvas, time)
 
         return bitmap
+    }
+
+    private fun drawPerspectiveDetails(canvas: Canvas) {
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = Color.argb(
+                38,
+                255,
+                80,
+                80
+            )
+        }
+
+        val vanishingX = width * 0.42f
+        val horizonY = height * 0.34f
+
+        for (i in -10..10) {
+            val bottomX = width * (
+                0.5f + i * 0.095f
+            )
+
+            canvas.drawLine(
+                vanishingX,
+                horizonY,
+                bottomX,
+                height.toFloat(),
+                gridPaint
+            )
+        }
+
+        for (i in 1..12) {
+            val ratio = i.toFloat() / 12f
+            val curvedRatio = ratio * ratio
+            val y = horizonY +
+                (height - horizonY) * curvedRatio
+
+            canvas.drawLine(
+                0f,
+                y,
+                width.toFloat(),
+                y,
+                gridPaint
+            )
+        }
+
+        val panelFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5f
+            color = Color.rgb(
+                255,
+                46,
+                46
+            )
+            setShadowLayer(
+                12f,
+                0f,
+                3f,
+                Color.argb(
+                    180,
+                    255,
+                    20,
+                    20
+                )
+            )
+        }
+
+        canvas.drawRoundRect(
+            panelRect,
+            18f,
+            18f,
+            panelFrame
+        )
+
+        val coverFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            color = Color.argb(
+                210,
+                255,
+                255,
+                255
+            )
+        }
+
+        canvas.drawRoundRect(
+            coverRect,
+            24f,
+            24f,
+            coverFrame
+        )
     }
 
     private fun drawCover(canvas: Canvas) {
@@ -364,10 +482,28 @@ class LyricsRenderer(
             )
         }
 
+        val titleX: Float
+        val titleY: Float
+
+        if (cfg.layout == LayoutPreset.PERSPECTIVE) {
+            paint.color = Color.rgb(
+                255,
+                62,
+                62
+            )
+            paint.textSize = 34f
+            paint.textAlign = Paint.Align.LEFT
+            titleX = titleRect.left
+            titleY = titleRect.centerY() + 12f
+        } else {
+            titleX = titleRect.centerX()
+            titleY = titleRect.centerY() + 10f
+        }
+
         canvas.drawText(
             cfg.title.orEmpty(),
-            titleRect.centerX(),
-            titleRect.centerY() + 10f,
+            titleX,
+            titleY,
             paint
         )
     }
@@ -402,6 +538,14 @@ class LyricsRenderer(
                 drawMusicProgress(
                     canvas,
                     progress
+                )
+            }
+
+            ProgressStyle.PIXEL -> {
+                drawPixelProgress(
+                    canvas,
+                    progress,
+                    duration
                 )
             }
         }
@@ -671,6 +815,117 @@ class LyricsRenderer(
         )
     }
 
+    private fun drawPixelProgress(
+        canvas: Canvas,
+        progress: Float,
+        duration: Double
+    ) {
+        val railHeight = 8f
+        val railY = progressRect.centerY()
+
+        val rail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                125,
+                255,
+                255,
+                255
+            )
+        }
+
+        canvas.drawRoundRect(
+            progressRect.left,
+            railY - railHeight / 2f,
+            progressRect.right,
+            railY + railHeight / 2f,
+            railHeight / 2f,
+            railHeight / 2f,
+            rail
+        )
+
+        val filledEnd = progressRect.left +
+            progressRect.width() * progress
+
+        val filled = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+        }
+
+        canvas.drawRoundRect(
+            progressRect.left,
+            railY - railHeight / 2f,
+            filledEnd,
+            railY + railHeight / 2f,
+            railHeight / 2f,
+            railHeight / 2f,
+            filled
+        )
+
+        val thumb = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            setShadowLayer(
+                8f,
+                0f,
+                2f,
+                Color.argb(
+                    120,
+                    0,
+                    0,
+                    0
+                )
+            )
+        }
+
+        canvas.drawCircle(
+            filledEnd,
+            railY,
+            11f,
+            thumb
+        )
+
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                220,
+                255,
+                255,
+                255
+            )
+            textSize = 20f
+            typeface = Typeface.DEFAULT
+            setShadowLayer(
+                3f,
+                0f,
+                1f,
+                Color.BLACK
+            )
+        }
+
+        val elapsedSeconds = (duration * progress).toInt()
+        val remainingSeconds = (
+            duration - elapsedSeconds
+        ).toInt().coerceAtLeast(0)
+
+        canvas.drawText(
+            formatTime(elapsedSeconds),
+            progressRect.left,
+            progressRect.top - 10f,
+            textPaint
+        )
+
+        textPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(
+            "-${formatTime(remainingSeconds)}",
+            progressRect.right,
+            progressRect.top - 10f,
+            textPaint
+        )
+    }
+
+    private fun formatTime(seconds: Int): String {
+        val minutes = seconds / 60
+        val remainder = seconds % 60
+
+        return "%d:%02d".format(minutes, remainder)
+    }
+
     private fun drawProgressMarker(
         canvas: Canvas,
         progress: Float
@@ -723,7 +978,9 @@ class LyricsRenderer(
 
         if (active < 0) return
 
-        val gap = 30f
+        val gap = if (
+            cfg.layout == LayoutPreset.PERSPECTIVE
+        ) 58f else 58f
         val range = 4
         val centerY = panelRect.centerY()
 
@@ -747,6 +1004,23 @@ class LyricsRenderer(
         canvas.save()
         canvas.clipPath(clip)
 
+        val activeLine = if (active in lines.indices) lines[active] else null
+        val transitionProgress = if (activeLine != null) {
+            val elapsed = time - activeLine.t
+            if (elapsed in 0.0..0.6) {
+                elapsed / 0.6
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        }
+
+        val ease = (
+            1.0 - (1.0 - transitionProgress) *
+                (1.0 - transitionProgress)
+        ).toFloat()
+
         for (offset in -range..range) {
             val index = active + offset
 
@@ -768,16 +1042,47 @@ class LyricsRenderer(
                 (textPaint.textSize + gap) -
                 layout.height / 2f
 
+            val transitionShift = if (
+                cfg.layout == LayoutPreset.PERSPECTIVE &&
+                transitionProgress < 1.0
+            ) {
+                direction * (
+                    textPaint.textSize + gap
+                ) * (1f - ease)
+            } else {
+                0f
+            }
+
             canvas.save()
 
             canvas.translate(
                 panelRect.centerX() -
                     layout.width / 2f,
-                y
+                y + transitionShift
             )
 
             val originalAlpha = textPaint.alpha
             textPaint.alpha = alpha
+
+            if (cfg.layout == LayoutPreset.PERSPECTIVE) {
+                val paint = layout.paint
+                paint.color = if (distance == 0) {
+                    Color.rgb(255, 46, 46)
+                } else {
+                    Color.rgb(130, 130, 130)
+                }
+
+                paint.setShadowLayer(
+                    if (distance == 0) 8f else 3f,
+                    0f,
+                    2f,
+                    if (distance == 0) {
+                        Color.argb(220, 255, 20, 20)
+                    } else {
+                        Color.BLACK
+                    }
+                )
+            }
 
             layout.draw(canvas)
 

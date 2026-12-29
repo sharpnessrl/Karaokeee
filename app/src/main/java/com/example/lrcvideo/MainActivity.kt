@@ -200,7 +200,8 @@ class MainActivity : ComponentActivity() {
         listOf(
             "16:9" to LayoutPreset.HORIZONTAL,
             "9:16" to LayoutPreset.VERTICAL,
-            "Сплит" to LayoutPreset.SPLIT
+            "Сплит" to LayoutPreset.SPLIT,
+            "Перспектива" to LayoutPreset.PERSPECTIVE
         ).forEach { (name, preset) ->
             layoutGroup.addView(
                 RadioButton(this).apply {
@@ -252,7 +253,8 @@ class MainActivity : ComponentActivity() {
         listOf(
             "Полоса с миниатюрами" to ProgressStyle.THUMBNAILS,
             "Волнообразная полоса" to ProgressStyle.WAVE,
-            "Музыкальная анимация" to ProgressStyle.MUSIC
+            "Музыкальная анимация" to ProgressStyle.MUSIC,
+            "Pixel" to ProgressStyle.PIXEL
         ).forEach { (name, style) ->
             progressStyleGroup.addView(
                 RadioButton(this).apply {
@@ -504,10 +506,10 @@ class MainActivity : ComponentActivity() {
             panelTop = panel.top,
             panelRight = panel.right,
             panelBottom = panel.bottom,
-            cornerRadius = 40f,
-            refractionStrength = 23f,
-            chromaticAberration = 1.2f,
-            opacity = 1f
+            cornerRadius = 44f,
+            refractionStrength = 42f,
+            chromaticAberration = 3.2f,
+            opacity = 0.78f
         )
 
         val overlay = OverlayEffect(
@@ -612,6 +614,7 @@ class MainActivity : ComponentActivity() {
                 ProgressStyle.MUSIC -> "Анализ аудио…"
                 ProgressStyle.THUMBNAILS -> "Подготовка миниатюр…"
                 ProgressStyle.WAVE -> "Подготовка визуализации…"
+                ProgressStyle.PIXEL -> "Подготовка прогресс-бара…"
             }
 
             val audioLevels = if (
